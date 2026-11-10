@@ -10,7 +10,7 @@ under the European Union’s Horizon 2020 research and innovation programme
 
 #pragma once
 
-#include "DataSetClient.hpp"
+#include "FluidDataRef.hpp"
 #include "NRTClient.hpp"
 #include "../../algorithms/public/Normalization.hpp"
 
@@ -21,7 +21,8 @@ namespace normalize {
 constexpr auto NormalizeParams = defineParameters(
     StringParam<Fixed<true>>("name", "Name"),
     FloatParam("min", "Minimum Value", 0.0),
-    FloatParam("max", "Maximum Value", 1.0));
+    FloatParam("max", "Maximum Value", 1.0),
+    EnumParam("axis", "Normalization Axis", 0, "Column", "All"));
 
 class NormalizeClient : public FluidBaseClient,
                         OfflineIn,
@@ -29,7 +30,7 @@ class NormalizeClient : public FluidBaseClient,
                         ModelObject,
                         public DataClient<algorithm::Normalization>
 {
-  enum { kName, kMin, kMax };
+  enum { kName, kMin, kMax, kAxis };
 
 public:
   using string = std::string;
@@ -60,50 +61,55 @@ public:
     return {};
   }
 
-  MessageResult<void> fit(InputDataSetClientRef datasetClient)
+  // Works on a DataSet or a DataSeries. The "axis" parameter says what is
+  // measured: each column separately (the default), or one min and max across
+  // everything. For a series the frames of every series are pooled. Fitting
+  // happens on a scratch copy, so a failed fit leaves the previous fit alone.
+  MessageResult<void> fit(InputFluidDataRef sourceClient)
   {
-    auto weakPtr = datasetClient.get();
-    if (auto datasetClientPtr = weakPtr.lock())
-    {
-      auto dataset = datasetClientPtr->getDataSet();
-      if (dataset.size() == 0) return Error(EmptyDataSet);
-      mAlgorithm.init(get<kMin>(), get<kMax>(), dataset.getData());
-    }
-    else
-    {
-      return Error(NoDataSet);
-    }
-    return {};
+    auto source = DataSnapshot::of(sourceClient);
+    if (!source.ok()) return Error(source.error());
+    algorithm::Normalization fitted;
+    auto                     result = fitTo(source, fitted);
+    if (!result.ok()) return result;
+    mAlgorithm = fitted;
+    return OK();
   }
-  MessageResult<void> transform(InputDataSetClientRef sourceClient,
-                                DataSetClientRef destClient)
+
+  MessageResult<void> transform(InputFluidDataRef sourceClient,
+                                FluidDataRef      destClient)
   {
     return _transform(sourceClient, destClient, false);
   }
 
-  MessageResult<void> fitTransform(InputDataSetClientRef sourceClient,
-                                   DataSetClientRef destClient)
+  MessageResult<void> fitTransform(InputFluidDataRef sourceClient,
+                                   FluidDataRef      destClient)
   {
-    auto result = fit(sourceClient);
+    // one copy of the source serves both the fit and the transform, and the
+    // transform uses exactly the model that was just fitted
+    auto xfer = BlockTransfer::make(sourceClient, destClient);
+    if (!xfer.ok()) return Error(xfer.error());
+    algorithm::Normalization fitted;
+    auto                     result = fitTo(xfer.source(), fitted);
     if (!result.ok()) return result;
-    result = _transform(sourceClient, destClient, false);
-    return result;
+    mAlgorithm = fitted;
+    return apply(xfer, fitted.model(), false);
   }
 
   MessageResult<void> transformPoint(InputBufferPtr in, BufferPtr out)
   {
-    return _transformPoint(in, out, false); 
+    return _transformPoint(in, out, false);
   }
-  
-  MessageResult<void> inverseTransform(InputDataSetClientRef sourceClient,
-                                DataSetClientRef destClient)
+
+  MessageResult<void> inverseTransform(InputFluidDataRef sourceClient,
+                                       FluidDataRef      destClient)
   {
     return _transform(sourceClient, destClient, true);
   }
-  
+
   MessageResult<void> inverseTransformPoint(InputBufferPtr in, BufferPtr out)
   {
-    return _transformPoint(in, out, true); 
+    return _transformPoint(in, out, true);
   }
 
   static auto getMessageDescriptors()
@@ -126,46 +132,64 @@ public:
   }
 
 private:
-  MessageResult<void> _transform(InputDataSetClientRef sourceClient,
-                                 DataSetClientRef destClient, bool invert)
+  // Fit `fitted` (a scratch object) to a snapshot, block by block
+  MessageResult<void> fitTo(DataSnapshot const&        source,
+                            algorithm::Normalization& fitted) const
   {
-    using namespace std;
-    auto srcPtr = sourceClient.get().lock();
-    auto destPtr = destClient.get().lock();
-    if (srcPtr && destPtr)
-    {
-      auto srcDataSet = srcPtr->getDataSet();
-      if (srcDataSet.size() == 0) return Error(EmptyDataSet);
-      StringVector ids{srcDataSet.getIds()};
-      RealMatrix   data(srcDataSet.size(), srcDataSet.pointSize());
-      if (!mAlgorithm.initialized()) return Error(NoDataFitted);
-      mAlgorithm.process(srcDataSet.getData(), data, invert);
-      FluidDataSet<string, double, 1> result(ids, data);
-      destPtr->setDataSet(result);
-    }
-    else
-    {
-      return Error(NoDataSet);
-    }
+    if (source.size() == 0) return Error(source.emptyMessage());
+    fitted.beginFit(get<kMin>(), get<kMax>(),
+                    static_cast<algorithm::NormalizationAxis>(get<kAxis>()));
+    bool consistent = true;
+    source.forEachBlock([&](InputRealMatrixView block) {
+      consistent = consistent && fitted.accumulate(block);
+    });
+    if (!consistent) return Error(WrongPointSize);
+    if (!fitted.endFit()) return Error(source.emptyMessage());
     return OK();
+  }
+
+  // Apply one model to a source/destination pair. Everything is checked
+  // against the model passed in, which can't change under us.
+  static MessageResult<void> apply(BlockTransfer const&                  xfer,
+                                   algorithm::Normalization::ModelPtr    model,
+                                   bool                                  invert)
+  {
+    auto const& source = xfer.source();
+    if (source.size() == 0) return Error(source.emptyMessage());
+    if (!model->initialized()) return Error(NoDataFitted);
+    if (source.dims() != model->dims()) return Error(WrongPointSize);
+    bool done = xfer.map(model->dims(),
+                         [&](InputRealMatrixView in, RealMatrixView out) {
+                           return model->process(in, out, invert);
+                         });
+    return done ? OK() : Error(WrongPointSize);
+  }
+
+  MessageResult<void> _transform(InputFluidDataRef sourceClient,
+                                 FluidDataRef destClient, bool invert)
+  {
+    auto xfer = BlockTransfer::make(sourceClient, destClient);
+    if (!xfer.ok()) return Error(xfer.error());
+    return apply(xfer, mAlgorithm.model(), invert);
   }
 
   MessageResult<void> _transformPoint(InputBufferPtr in, BufferPtr out,
                                       bool invert)
   {
-    if (!mAlgorithm.initialized()) return Error(NoDataFitted);
-    InOutBuffersCheck bufCheck(mAlgorithm.dims());
+    auto model = mAlgorithm.model(); // one model for the whole call
+    if (!model->initialized()) return Error(NoDataFitted);
+    InOutBuffersCheck bufCheck(model->dims());
     if (!bufCheck.checkInputs(in.get(), out.get()))
       return Error(bufCheck.error());
     BufferAdaptor::Access outBuf(out.get());
     Result                resizeResult =
-        outBuf.resize(mAlgorithm.dims(), 1, outBuf.sampleRate());
+        outBuf.resize(model->dims(), 1, outBuf.sampleRate());
     if (!resizeResult.ok()) return Error(BufferAlloc);
-    RealVector src(mAlgorithm.dims());
-    RealVector dest(mAlgorithm.dims());
-    src <<= BufferAdaptor::ReadAccess(in.get()).samps(0, mAlgorithm.dims(), 0);
-    mAlgorithm.processFrame(src, dest, invert);
-    outBuf.samps(0, mAlgorithm.dims(), 0) <<= dest;
+    RealVector src(model->dims());
+    RealVector dest(model->dims());
+    src <<= BufferAdaptor::ReadAccess(in.get()).samps(0, model->dims(), 0);
+    if (!model->processFrame(src, dest, invert)) return Error(WrongPointSize);
+    outBuf.samps(0, model->dims(), 0) <<= dest;
     return OK();
   }
 };
@@ -223,20 +247,22 @@ public:
         // report error?
         return;
       }
-      algorithm::Normalization const& algorithm = normPtr->algorithm();
-      if (!algorithm.initialized()) return;
-      InOutBuffersCheck bufCheck(algorithm.dims());
+      // One model for the whole query. A fit, load or clear on another thread
+      // publishes a new model but can't change or free this one.
+      auto model = normPtr->algorithm().model();
+      if (!model->initialized()) return;
+      InOutBuffersCheck bufCheck(model->dims());
       if (!bufCheck.checkInputs(get<kInputBuffer>().get(),
                                 get<kOutputBuffer>().get()))
         return;
       auto outBuf = BufferAdaptor::Access(get<kOutputBuffer>().get());
-      if (outBuf.samps(0).size() < algorithm.dims()) return;
-      RealVector src(algorithm.dims());
-      RealVector dest(algorithm.dims());
+      if (outBuf.samps(0).size() < model->dims()) return;
+      RealVector src(model->dims());
+      RealVector dest(model->dims());
       src <<= BufferAdaptor::ReadAccess(get<kInputBuffer>().get())
-                .samps(0, algorithm.dims(), 0);
-      algorithm.processFrame(src, dest, get<kInvert>() == 1);
-      outBuf.samps(0, algorithm.dims(), 0) <<= dest;
+                .samps(0, model->dims(), 0);
+      if (!model->processFrame(src, dest, get<kInvert>() == 1)) return;
+      outBuf.samps(0, model->dims(), 0) <<= dest;
       output[0](0) = 1;
     }
   }

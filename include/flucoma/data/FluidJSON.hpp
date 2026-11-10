@@ -263,15 +263,18 @@ void from_json(const nlohmann::json &j, SKMeans &skmeans) {
 
 // Normalize
 void to_json(nlohmann::json &j, const Normalization &normalization) {
-  RealVector dataMin(normalization.dims());
-  RealVector dataMax(normalization.dims());
-  normalization.getDataMin(dataMin);
-  normalization.getDataMax(dataMax);
+  // one model for the whole function, so that cols, statistics and range agree
+  // even if the object is refitted on another thread meanwhile
+  auto model = normalization.model();
+  RealVector dataMin(model->dims());
+  RealVector dataMax(model->dims());
+  model->dataMin(dataMin);
+  model->dataMax(dataMax);
   j["data_min"] = RealVectorView(dataMin);
   j["data_max"] = RealVectorView(dataMax);
-  j["min"] = normalization.getMin();
-  j["max"] = normalization.getMax();
-  j["cols"] = normalization.dims();
+  j["min"] = model->min();
+  j["max"] = model->max();
+  j["cols"] = model->dims();
 }
 
 bool check_json(const nlohmann::json &j, const Normalization &) {

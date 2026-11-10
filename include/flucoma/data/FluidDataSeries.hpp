@@ -22,6 +22,14 @@ public:
   explicit FluidDataSeries() = default;
   ~FluidDataSeries() = default;
 
+  // The user-declared destructor above suppresses the implicit move
+  // operations, which makes std::move(series) silently copy every frame.
+  // Declare all four explicitly so that moving really moves.
+  FluidDataSeries(const FluidDataSeries&) = default;
+  FluidDataSeries(FluidDataSeries&&) = default;
+  FluidDataSeries& operator=(const FluidDataSeries&) = default;
+  FluidDataSeries& operator=(FluidDataSeries&&) = default;
+
   // Construct from list of dimensions for each data point,
   // e.g. FluidDataSet(2, 3) is a dataset of 2x3 tensors
   template <typename... Dims,
@@ -233,13 +241,14 @@ public:
 
   rt::vector<FluidTensorView<dataType, N + 1>> getData()
   {
-    rt::vector<FluidTensorView<dataType, N + 1>> viewVec(mData.size());
+    rt::vector<FluidTensorView<dataType, N + 1>> viewVec;
+    // reserve, don't size: FluidTensorView has no default constructor, so
+    // sizing the vector up front can't compile (and would double the length)
+    viewVec.reserve(mData.size());
 
-    // hacky fix to force conversion of vector of tensors to vector of views of
-    // mData doesn't actually copy anything, it uses the FluidTensor ctor of
-    // FluidTensorView which creates a view/ref, so ends up creating what we
-    // want
-    std::copy(mData.begin(), mData.end(), std::back_inserter(viewVec));
+    // doesn't copy any frames: emplacing from a FluidTensor uses the view
+    // constructor, which refers to the series held in mData
+    for (auto& series : mData) viewVec.emplace_back(series);
 
     return viewVec;
   }

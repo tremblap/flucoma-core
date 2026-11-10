@@ -19,8 +19,11 @@ under the European Union’s Horizon 2020 research and innovation programme
 #include "../../data/TensorTypes.hpp"
 #include "../../data/FluidMemory.hpp"
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace fluid {
 namespace client {
@@ -66,12 +69,17 @@ public:
 
   ~ParamAliasAdaptor()
   {
-    if (mParams &&
-        mParams.use_count() == 1) // is this the last remaining user of this
+    if (!mParams) return;
+    std::lock_guard<std::mutex> lock(mParamsTableMutex);
+    if (mParams.use_count() == 1) // is this the last remaining user of this
                                   // Corpus, except the hash table?
     {
-      auto name = mParams->params.template get<0>();
-      mParamsTable.erase(name); // then remove it from the universe
+      // then remove it from the universe, but only if the entry is ours: a
+      // newer object may have taken over this name since
+      auto it = mParamsTable.find(mParams->params.template get<0>());
+      if (it != mParamsTable.end() && !it->second.owner_before(mParams) &&
+          !mParams.owner_before(it->second))
+        mParamsTable.erase(it);
     }
   }
 
@@ -112,20 +120,30 @@ public:
 
   Result lookup(rt::string name)
   {
-    return mParamsTable.count(name)
+    std::lock_guard<std::mutex> lock(mParamsTableMutex);
+    auto                        it = mParamsTable.find(name);
+    return (it != mParamsTable.end() && !it->second.expired())
                ? Result{}
                : Result{Result::Status::kWarning, name, " not found"};
   }
 
   Result refer(rt::string name)
   {
-    if (mParamsTable.count(name))
+    ParamsPointer found;
     {
-      mParams = mParamsTable[name].lock()->getShared();
-      return {};
+      std::lock_guard<std::mutex> lock(mParamsTableMutex);
+      auto                        it = mParamsTable.find(name);
+      if (it != mParamsTable.end())
+      {
+        found = it->second.lock();
+        // an entry whose owner has already gone is stale: drop it rather than
+        // dereference the empty pointer
+        if (!found) mParamsTable.erase(it);
+      }
     }
-    else
-      return {Result::Status::kWarning, name, " not found"};
+    if (!found) return {Result::Status::kWarning, name, " not found"};
+    mParams = std::move(found);
+    return {};
   }
 
   template<typename Func,typename... Args>
@@ -149,9 +167,13 @@ public:
       return results;
     }
 
-    if (!mParamsTable.count(name)) // key not already in table
     {
-      mParamsTable.emplace(name, mParams);
+      std::lock_guard<std::mutex> lock(mParamsTableMutex);
+      auto                        it = mParamsTable.find(name);
+      if (it == mParamsTable.end()) // key not already in table
+        mParamsTable.emplace(name, mParams);
+      else if (it->second.expired()) // stale entry from an owner that has gone
+        it->second = mParams;
     }
 
     refer(name);
@@ -266,6 +288,7 @@ public:
 private:
   ParamsPointer      mParams;
   static LookupTable mParamsTable;
+  static std::mutex  mParamsTableMutex;
   //    std::array<std::vector<std::function<void()>>,sizeof...(Ts)> mListeners;
 };
 
@@ -281,6 +304,9 @@ private:
 template <typename NRTClient, typename... Ts>
 typename ParamAliasAdaptor<NRTClient, std::tuple<Ts...>>::LookupTable
     ParamAliasAdaptor<NRTClient, std::tuple<Ts...>>::mParamsTable{};
+
+template <typename NRTClient, typename... Ts>
+std::mutex ParamAliasAdaptor<NRTClient, std::tuple<Ts...>>::mParamsTableMutex{};
 
 
 template <typename NRTClient>
@@ -335,16 +361,24 @@ public:
 
   NRTSharedInstanceAdaptor(ParamSetType& p, FluidContext c) : mParams{p}
   {
-    // Not using the nifty operator[] of unordered map, because it deault
-    // constructs the value object, giving us shared_ptr<nullptr>
     rt::string name = p.template get<0>();
-    if (!mClientTable.count(name)) // key not already in table
     {
-      mClient = std::make_shared<SharedClient>(p.instance(), c);
-      mClientTable.emplace(name, mClient);
+      std::lock_guard<std::mutex> lock(mTableMutex);
+      mClient = lookupLocked(name); // null if absent, or if its owner has gone
     }
+    if (mClient) return;
+
+    // Build the client outside the lock, so that a client constructor is free
+    // to look things up, then register it unless someone else got there first
+    auto fresh = std::make_shared<SharedClient>(p.instance(), c);
+    std::lock_guard<std::mutex> lock(mTableMutex);
+    if (auto existing = lookupLocked(name))
+      mClient = std::move(existing);
     else
-      mClient = mClientTable[name].lock()->shared();
+    {
+      mClient = fresh;
+      mClientTable.insert_or_assign(name, std::weak_ptr<SharedClient>(fresh));
+    }
   }
 
   NRTSharedInstanceAdaptor(const NRTSharedInstanceAdaptor& x) { *this = x; }
@@ -358,18 +392,42 @@ public:
 
   ~NRTSharedInstanceAdaptor()
   {
-    if (mClient &&
-        mClient.use_count() == 1) // is this the last remaining user of this
+    if (!mClient) return;
+    // The test and the erase happen under the lock, so they can't interleave
+    // with a lookup() that is about to take another reference
+    std::lock_guard<std::mutex> lock(mTableMutex);
+    if (mClient.use_count() == 1) // is this the last remaining user of this
                                   // Corpus, except the hash table?
-      mClientTable.erase(
-          mParams.template get<0>()); // then remove it from the universe
+    {
+      // then remove it from the universe, but only if the entry is ours: a
+      // newer object may have taken over this name since
+      auto it = mClientTable.find(mParams.template get<0>());
+      if (it != mClientTable.end() && !it->second.owner_before(mClient) &&
+          !mClient.owner_before(it->second))
+        mClientTable.erase(it);
+    }
   }
 
-  static ClientPointer lookup(rt::string name)
+  // The instance registered as `name`, or null. Never dereferences a stale
+  // entry, and may be called from any thread (the table is guarded).
+  static ClientPointer lookup(const rt::string& name)
   {
-    return mClientTable.count(name) ? mClientTable[name].lock()->shared()
-                                    : ClientPointer{};
+    std::lock_guard<std::mutex> lock(mTableMutex);
+    return lookupLocked(name);
   }
+
+  // For lookupBoth(): same as lookup(), but the caller already holds
+  // tableMutex()
+  static ClientPointer lookupLocked(const rt::string& name)
+  {
+    auto it = mClientTable.find(name);
+    if (it == mClientTable.end()) return {};
+    if (auto client = it->second.lock()) return client;
+    mClientTable.erase(it); // its owner has gone: drop the stale entry
+    return {};
+  }
+
+  static std::mutex& tableMutex() { return mTableMutex; }
 
   template <size_t N, typename T, typename... Args>
   decltype(auto) invoke(T&, Args&&... args)
@@ -397,11 +455,31 @@ private:
   typename WrappedClient::ParamSetType mProcessParams{
       NRTClient::getParameterDescriptors(), FluidDefaultAllocator()};
   static LookupTable mClientTable;
+  static std::mutex  mTableMutex;
 };
 
 template <typename NRTClient> // init lookup table
 typename NRTSharedInstanceAdaptor<NRTClient>::LookupTable
     NRTSharedInstanceAdaptor<NRTClient>::mClientTable{};
+
+template <typename NRTClient>
+std::mutex NRTSharedInstanceAdaptor<NRTClient>::mTableMutex{};
+
+// Look one name up in two registries at once, e.g. a name that may be a DataSet
+// or a DataSeries. Both tables are locked together (std::scoped_lock avoids
+// deadlock whatever order callers use), so the answer is a consistent pair.
+template <typename A, typename B>
+std::pair<typename NRTSharedInstanceAdaptor<A>::ClientPointer,
+          typename NRTSharedInstanceAdaptor<B>::ClientPointer>
+lookupBoth(const rt::string& name)
+{
+  static_assert(!std::is_same<A, B>::value,
+                "lookupBoth needs two different client types");
+  using First = NRTSharedInstanceAdaptor<A>;
+  using Second = NRTSharedInstanceAdaptor<B>;
+  std::scoped_lock lock(First::tableMutex(), Second::tableMutex());
+  return {First::lookupLocked(name), Second::lookupLocked(name)};
+}
 
 
 } // namespace client

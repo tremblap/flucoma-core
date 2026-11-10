@@ -383,7 +383,7 @@ public:
   }
 
   const DataSeries getDataSeries() const { return mAlgorithm; }
-  void             setDataSeries(DataSeries ds) { mAlgorithm = ds; }
+  void             setDataSeries(DataSeries ds) { mAlgorithm = std::move(ds); }
 
   static auto getMessageDescriptors()
   {
