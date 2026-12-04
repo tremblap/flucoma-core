@@ -1,0 +1,63 @@
+#include <flucoma/data/FluidTensor.hpp>
+#include <flucoma/data/FluidMeta.hpp>
+#include <flucoma/data/FluidDataSeries.hpp>
+#include <catch2/catch_all.hpp>
+
+#include <string>
+#include <type_traits>
+
+using DataSeries = fluid::FluidDataSeries<std::string, double, 1>;
+using fluid::FluidTensor;
+using fluid::FluidTensorView;
+
+TEST_CASE("FluidDataSeries getData returns one view per series, aliasing the stored tensors","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+    FluidTensor<double, 2> b{{6, 7, 8}};
+
+    DataSeries d(3);
+    REQUIRE(d.addSeries("a", a));
+    REQUIRE(d.addSeries("b", b));
+
+    SECTION("Non-const")
+    {
+        auto views = d.getData();
+        static_assert(std::is_same<decltype(views),
+                          fluid::rt::vector<FluidTensorView<double, 2>>>::value,
+                      "non-const getData() gives mutable views");
+
+        REQUIRE(views.size() == 2);
+        CHECK(views[0].data() == d.getSeries("a").data());
+        CHECK(views[1].data() == d.getSeries("b").data());
+        CHECK(views[0].rows() == 2);
+        CHECK(views[1].rows() == 1);
+        REQUIRE_THAT(views[0], Catch::Matchers::RangeEquals(a));
+        REQUIRE_THAT(views[1], Catch::Matchers::RangeEquals(b));
+
+        views[1](0, 0) = 42; // writes through to the stored series
+        CHECK(d.getSeries("b")(0, 0) == 42);
+    }
+
+    SECTION("Const")
+    {
+        DataSeries const& cd = d;
+        auto views = cd.getData();
+        static_assert(std::is_same<decltype(views),
+                          fluid::rt::vector<FluidTensorView<const double, 2>>>::value,
+                      "const getData() gives const views");
+
+        REQUIRE(views.size() == 2);
+        CHECK(views[0].data() == cd.getSeries("a").data());
+        CHECK(views[1].data() == cd.getSeries("b").data());
+        REQUIRE_THAT(views[0], Catch::Matchers::RangeEquals(a));
+        REQUIRE_THAT(views[1], Catch::Matchers::RangeEquals(b));
+    }
+
+    SECTION("Empty")
+    {
+        DataSeries empty(3);
+        DataSeries const& cempty = empty;
+        CHECK(empty.getData().size() == 0);
+        CHECK(cempty.getData().size() == 0);
+    }
+}

@@ -231,30 +231,16 @@ public:
       return mData[pos->second].rows();
   }
 
+  // One view per series, each referring to the corresponding tensor in mData
+  // (made by FluidTensor's conversion operator, so no data is copied).
   rt::vector<FluidTensorView<dataType, N + 1>> getData()
   {
-    rt::vector<FluidTensorView<dataType, N + 1>> viewVec(mData.size());
-
-    // hacky fix to force conversion of vector of tensors to vector of views of
-    // mData doesn't actually copy anything, it uses the FluidTensor ctor of
-    // FluidTensorView which creates a view/ref, so ends up creating what we
-    // want
-    std::copy(mData.begin(), mData.end(), std::back_inserter(viewVec));
-
-    return viewVec;
+    return {mData.begin(), mData.end()};
   }
 
   const rt::vector<FluidTensorView<const dataType, N + 1>> getData() const
   {
-    rt::vector<FluidTensorView<const dataType, N + 1>> viewVec;
-
-    // hacky fix to force conversion of vector to views of mData
-    // doesn't actually copy anything, it uses the FluidTensor ctor of
-    // FluidTensorView which creates a view/ref, so ends up creating what we
-    // want
-    std::copy(mData.cbegin(), mData.cend(), std::back_inserter(viewVec));
-
-    return viewVec;
+    return {mData.begin(), mData.end()};
   }
 
   FluidTensorView<idType, 1>       getIds() { return mIds; }
