@@ -61,3 +61,60 @@ TEST_CASE("FluidDataSeries getData returns one view per series, aliasing the sto
         CHECK(cempty.getData().size() == 0);
     }
 }
+
+TEST_CASE("FluidDataSeries can be constructed from ids and series","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+    FluidTensor<double, 2> b{{6, 7, 8}};
+    FluidTensor<std::string, 1> ids{"a", "b"};
+
+    SECTION("Non-converting")
+    {
+        fluid::rt::vector<FluidTensorView<const double, 2>> series;
+        series.emplace_back(a);
+        series.emplace_back(b);
+
+        DataSeries d(ids, series);
+        CHECK(d.initialized() == true);
+        CHECK(d.size() == 2);
+        CHECK(d.dims() == 3);
+        CHECK(d.getIndex("b") == 1);
+        CHECK(d.getNumFrames("a") == 2);
+        CHECK(d.getNumFrames("b") == 1);
+        REQUIRE_THAT(d.getIds(), Catch::Matchers::RangeEquals(ids));
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+        REQUIRE_THAT(d.getSeries("b"), Catch::Matchers::RangeEquals(b));
+
+        // the series are deep copies of the source tensors
+        CHECK(d.getSeries("a").data() != a.data());
+        a(0, 0) = 99;
+        CHECK(d.getSeries("a")(0, 0) == 0);
+    }
+
+    SECTION("Converting")
+    {
+        FluidTensor<float, 2> fa{{0, 1, 2}, {3, 4, 5}};
+        FluidTensor<float, 2> fb{{6, 7, 8}};
+        fluid::rt::vector<FluidTensorView<const float, 2>> series;
+        series.emplace_back(fa);
+        series.emplace_back(fb);
+
+        DataSeries d(ids, series);
+        CHECK(d.size() == 2);
+        CHECK(d.dims() == 3);
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+        REQUIRE_THAT(d.getSeries("b"), Catch::Matchers::RangeEquals(b));
+    }
+
+    SECTION("Empty")
+    {
+        FluidTensor<std::string, 1> noIds;
+        fluid::rt::vector<FluidTensorView<const double, 2>> noSeries;
+
+        DataSeries d(noIds, noSeries);
+        CHECK(d.initialized() == false);
+        CHECK(d.size() == 0);
+        CHECK(d.dims() == 0);
+        CHECK(d.getData().size() == 0);
+    }
+}

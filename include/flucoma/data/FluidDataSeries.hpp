@@ -35,7 +35,7 @@ public:
   // Construct from existing tensors of ids and data points
   FluidDataSeries(FluidTensorView<const idType, 1>                   ids,
                   rt::vector<FluidTensorView<const dataType, N + 1>> points)
-      : mIds(ids), mData(points)
+      : mData(points.begin(), points.end()), mIds(ids)
   {
     initFromData();
   }
@@ -46,7 +46,7 @@ public:
   FluidDataSeries(FluidTensorView<const idType, 1>            ids,
                   rt::vector<FluidTensorView<const U, N + 1>> points,
                   std::enable_if_t<std::is_convertible<U, T>::value>* = nullptr)
-      : mIds(ids), mData(points)
+      : mData(points.begin(), points.end()), mIds(ids)
   {
     initFromData();
   }
@@ -344,7 +344,7 @@ private:
   void initFromData()
   {
     assert(mIds.rows() == mData.size());
-    mDim = mData[0].cols();
+    if (!mData.empty()) mDim = mData[0].cols();
     for (index i = 0; i < mIds.size(); i++) mIndex.insert({mIds[i], i});
   }
 
