@@ -49,7 +49,7 @@ struct FluidDataTag
 
 namespace impl {
 
-enum class DataKind { kNone, kDataSet, kDataSeries, kBoth };
+enum class DataKind { kNone, kDataSet, kDataSeries, kBoth }; // the word kind was used by me in my request but maybe we should use type? it might be ambiguous
 
 // What a name resolved to. Both pointers set means the name is used by a
 // DataSet and by a DataSeries.
@@ -188,8 +188,8 @@ inline std::string notFoundMessage(const char* role, const char* name)
 inline std::string ambiguousMessage(const char* name)
 {
   return quoted(name) +
-         " is used by both a DataSet and a DataSeries: rename one so that the "
-         "kind is clear";
+         " is used by both a DataSet and a DataSeries: rename either so "
+         "the intended one is not ambiguous.";
 }
 
 } // namespace impl
@@ -345,7 +345,7 @@ public:
       t.mError = std::string("Source ") + impl::quoted(srcRef.name()) +
                  " and destination " + impl::quoted(dstRef.name()) +
                  " are each used by both a DataSet and a DataSeries: rename "
-                 "one so that the kind is clear";
+                 "one so that the type is clear";
     }
     else if (asSet)
     {

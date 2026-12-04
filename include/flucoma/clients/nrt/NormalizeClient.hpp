@@ -22,7 +22,7 @@ constexpr auto NormalizeParams = defineParameters(
     StringParam<Fixed<true>>("name", "Name"),
     FloatParam("min", "Minimum Value", 0.0),
     FloatParam("max", "Maximum Value", 1.0),
-    EnumParam("axis", "Normalization Axis", 0, "Column", "All"));
+    LongParam("axis", "Normalizing Axis", 0, Min(-1), Max(0)));
 
 class NormalizeClient : public FluidBaseClient,
                         OfflineIn,
@@ -63,13 +63,13 @@ public:
 
   // Works on a DataSet or a DataSeries. The "axis" parameter says what is
   // measured: each column separately (the default), or one min and max across
-  // everything. For a series the frames of every series are pooled. Fitting
+  // everything (-1). For a series the frames of every series are pooled. Fitting
   // happens on a scratch copy, so a failed fit leaves the previous fit alone.
   MessageResult<void> fit(InputFluidDataRef sourceClient)
   {
     auto source = DataSnapshot::of(sourceClient);
     if (!source.ok()) return Error(source.error());
-    algorithm::Normalization fitted;
+    algorithm::Normalization fitted; // OWEN: before we didn't do that (and the BlockTransfer pretends to be thread safe because of it)
     auto                     result = fitTo(source, fitted);
     if (!result.ok()) return result;
     mAlgorithm = fitted;

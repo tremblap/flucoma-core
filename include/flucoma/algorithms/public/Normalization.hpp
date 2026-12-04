@@ -21,13 +21,16 @@ under the European Union’s Horizon 2020 research and innovation programme
 namespace fluid {
 namespace algorithm {
 
-// What a fit measures. Either way the result is one min and one max per
+// What a fit measures. For kAll and kColumn, there is one min and one max per
 // column, so the fitted model (and its JSON) has the same shape for both, and
 // nothing about the mode needs to be remembered afterwards.
+// for kPoint and kSeries, fit and transform each item individually. both void the 'init' flag to avoid reuse
+//  kAll:    one min and one max over every value, stored as constant vectors
 //  kColumn: each column (feature) gets its own min and max, pooled over every
 //           row (DataSet) or every frame of every series (DataSeries)
-//  kAll:    one min and one max over every value, stored as constant vectors
-enum class NormalizationAxis { kColumn = 0, kAll = 1 };
+//  kPoint: each point is normalised by itself in a dataset // OWEN: and ??? for dataseries (independant points per series, or across all 0th, 1st, 2nd points (what happenes at the other end of diff lengh)
+//  kSeries: OWEN: each series is normalised by itself?
+enum class NormalizationAxis { kAll = -1, kColumn, kPoint, kSeries };
 
 class Normalization
 {
@@ -38,9 +41,7 @@ public:
   // The fitted state. Immutable once published, so a reader that has taken a
   // Model (see model()) can keep using it however long it likes: a refit, load
   // or clear on another thread replaces the *published* model but never
-  // changes or frees one that is in use. Take one model per operation, and
-  // make every call on it, rather than calling several things on the
-  // Normalization and hoping nothing changed in between.
+  // changes or frees one that is in use.
   class Model
   {
   public:
@@ -193,13 +194,12 @@ public:
     mFitStarted = false;
   }
 
-  // false if this block's column count disagrees with earlier blocks
   bool accumulate(InputRealMatrixView in)
   {
     using namespace Eigen;
     using namespace _impl;
     if (in.rows() == 0 || in.cols() == 0) return true; // nothing to learn
-    if (mFitStarted && in.cols() != mFitDims) return false;
+    if (mFitStarted && in.cols() != mFitDims) return false;// false if this block's column count disagrees with earlier blocks
     auto    input = asEigen<Array>(in); // a map onto the block: no copy
     ArrayXd lo, hi;
     if (mFitAxis == NormalizationAxis::kColumn)
