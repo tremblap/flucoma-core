@@ -185,6 +185,7 @@ public:
 
     BufferAdaptor::ReadAccess buf(data.get());
     if (!buf.exists()) return Error(InvalidBuffer);
+    if (buf.numFrames() == 0) return Error(EmptyBuffer);
     if (buf.numChans() < mAlgorithm.dims()) return Error(WrongPointSize);
 
     RealMatrix series(buf.numFrames(), buf.numChans());
@@ -219,6 +220,7 @@ public:
     { // restrict buffer lock to this scope in case addPoint is called
       BufferAdaptor::ReadAccess buf(data.get());
       if (!buf.exists()) return Error(InvalidBuffer);
+      if (buf.numFrames() == 0) return Error(EmptyBuffer);
       if (buf.numChans() < mAlgorithm.dims()) return Error(WrongPointSize);
 
       RealMatrix series(buf.numFrames(), buf.numChans());

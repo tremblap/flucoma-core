@@ -3,6 +3,7 @@
 #include "FluidIndex.hpp"
 #include "FluidTensor.hpp"
 #include "TensorTypes.hpp"
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <string>
@@ -86,6 +87,8 @@ public:
   bool addSeries(idType const&                          id,
                  FluidTensorView<const dataType, N + 1> series)
   {
+    if (series.rows() == 0) return false; // every series has frames
+
     auto result = mIndex.insert({id, mData.size()});
     if (!result.second) return false;
 
@@ -165,6 +168,9 @@ public:
   bool updateSeries(idType const&                          id,
                     FluidTensorView<const dataType, N + 1> series)
   {
+    // every series has frames: refuse to empty one (removeSeries() does that)
+    if (series.rows() == 0) return false;
+
     auto pos = mIndex.find(id);
     if (pos == mIndex.end())
       return false;
@@ -345,6 +351,8 @@ private:
   void initFromData()
   {
     assert(mIds.rows() == asSigned(mData.size()));
+    assert(std::all_of(mData.begin(), mData.end(),
+                       [](auto const& series) { return series.rows() > 0; }));
     if (!mData.empty()) mDim = mData[0].cols();
     for (index i = 0; i < mIds.size(); i++) mIndex.insert({mIds[i], i});
   }

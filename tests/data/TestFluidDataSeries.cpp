@@ -176,6 +176,17 @@ TEST_CASE("FluidDataSeries can have series and frames added","[FluidDataSeries]"
                      Catch::Matchers::RangeEquals(std::vector<std::string>{"a", "b"}));
     }
 
+    SECTION("Series without frames")
+    {
+        FluidTensor<double, 2> none(0, 3);
+        CHECK(d.addSeries("a", none) == false); // a series needs a frame
+        CHECK(d.size() == 0);
+        CHECK(d.getIndex("a") == -1);
+
+        CHECK(d.addSeries("a", a) == true); // so the id is still free
+        CHECK(d.size() == 1);
+    }
+
     SECTION("Frames")
     {
         CHECK(d.addFrame("a", a.row(0)) == true); // a new id starts a series
@@ -264,6 +275,16 @@ TEST_CASE("FluidDataSeries can have frames and series updated","[FluidDataSeries
         REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(shorter));
 
         CHECK(d.updateSeries("z", shorter) == false);
+    }
+
+    SECTION("Series without frames")
+    {
+        FluidTensor<double, 2> none(0, 3);
+        CHECK(d.updateSeries("a", none) == false); // a series needs a frame,
+        CHECK(d.size() == 1);                      // so "a" keeps its own
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+
+        CHECK(d.updateSeries("z", none) == false);
     }
 }
 
@@ -464,8 +485,8 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         for (auto& x : frame) x = next++;
         return frame;
     };
-    auto newSeries = [&] {
-        std::vector<Frame> frames(fluid::asUnsigned(uniform(1, 12)));
+    auto newSeries = [&] { // sometimes without frames, which is refused
+        std::vector<Frame> frames(fluid::asUnsigned(uniform(0, 12)));
         for (auto& frame : frames) frame = newFrame();
         return frames;
     };
@@ -528,8 +549,10 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         case 1: {
             auto added = newSeries();
             auto in = tensor(added);
-            REQUIRE(d.addSeries(id, in) == !exists);
-            if (!exists)
+            CAPTURE(added.size());
+            bool ok = !exists && !added.empty();
+            REQUIRE(d.addSeries(id, in) == ok);
+            if (ok)
             {
                 ids.push_back(id);
                 series.push_back(added);
@@ -546,8 +569,10 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         case 3: {
             auto updated = newSeries();
             auto in = tensor(updated);
-            REQUIRE(d.updateSeries(id, in) == exists);
-            if (exists) series[i] = updated;
+            CAPTURE(updated.size());
+            bool ok = exists && !updated.empty();
+            REQUIRE(d.updateSeries(id, in) == ok);
+            if (ok) series[i] = updated;
             break;
         }
         case 4: {

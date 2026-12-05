@@ -26,6 +26,16 @@ TEST_CASE("FluidDataSeries constructed from different numbers of ids and series"
   DataSeries d(ids, series);
 }
 
+TEST_CASE("FluidDataSeries constructed with a series that has no frames","[FluidDataSeries]"){
+  FluidTensor<std::string, 1> ids{"a", "b"};
+  FluidTensor<double, 2> a{{0, 1, 2}};
+  FluidTensor<double, 2> none(0, 3);
+  fluid::rt::vector<FluidTensorView<const double, 2>> series;
+  series.emplace_back(a);
+  series.emplace_back(none);
+  DataSeries d(ids, series);
+}
+
 TEST_CASE("FluidDataSeries getFrame with a time past the end","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
