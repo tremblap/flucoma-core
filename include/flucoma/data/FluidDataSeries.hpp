@@ -344,7 +344,7 @@ public:
 private:
   void initFromData()
   {
-    assert(mIds.rows() == mData.size());
+    assert(mIds.rows() == asSigned(mData.size()));
     if (!mData.empty()) mDim = mData[0].cols();
     for (index i = 0; i < mIds.size(); i++) mIndex.insert({mIds[i], i});
   }
