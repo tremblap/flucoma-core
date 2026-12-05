@@ -383,8 +383,11 @@ inline bool check_json(const nlohmann::json &j, const KDTree &) {
     return j.contains("data") && j.contains("tree") && j.contains("ids") &&
            isEmptyJSON(j.at("data")) && isEmptyJSON(j.at("tree")) &&
            isEmptyJSON(j.at("ids"));
+  // from_json reads "rows" ids, leaving those it lacks empty
   return fluid::check_json(j, {"data", "tree", "ids"},
-                           {JSONTypes::ARRAY, JSONTypes::ARRAY, JSONTypes::ARRAY});
+                           {JSONTypes::ARRAY, JSONTypes::ARRAY, JSONTypes::ARRAY}) &&
+         fluid::impl::isPointJSON<std::string>(j.at("ids"),
+                                               j.at("rows").get<index>());
 }
 
 inline void from_json(const nlohmann::json &j, KDTree &tree) {
@@ -400,6 +403,19 @@ inline void from_json(const nlohmann::json &j, KDTree &tree) {
   j.at("data").get_to(treeData.data);
   j.at("ids").get_to(treeData.ids);
   tree.fromFlat(treeData);
+}
+
+// Whether the JSON of a tree and that of a DataSet, as their check_json()
+// accepts them, hold the same ids, as a KNN model's tree and labels or targets
+// must: predicting looks up those of each neighbour the tree finds
+inline bool treeHasIdsOf(const nlohmann::json &tree,
+                         const nlohmann::json &dataSet) {
+  std::vector<std::string> treeIds, setIds;
+  for (auto &id : tree.at("ids")) treeIds.push_back(id.get<std::string>());
+  std::sort(treeIds.begin(), treeIds.end());
+  if (dataSet.contains("data"))
+    for (auto &item : dataSet.at("data").items()) setIds.push_back(item.key());
+  return treeIds == setIds; // in order: nlohmann::json keeps keys sorted
 }
 
 // KMeans
