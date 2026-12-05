@@ -8,6 +8,8 @@
 #include <catch2/catch_all.hpp> 
 
 #include <array>
+#include <cstdint>
+#include <limits>
 #include <vector>
 #include <algorithm> 
 #include <string> 
@@ -208,6 +210,37 @@ TEST_CASE("FluidDataSet refuses JSON without numeric \"cols\" or with \"data\" t
                       json::array(), json(3));
     CAPTURE(j.dump());
     CHECK_FALSE(fluid::check_json(j, DataSet()));
+}
+
+TEST_CASE("FluidDataSet refuses JSON whose \"cols\" isn't a whole number from 0 to 16777216","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+    // negative, fractional, past 2^24, past what an index holds: as signed,
+    // unsigned and floating-point JSON numbers
+    auto cols = GENERATE(json(-1), json(-0.5), json(3.5), json((1 << 24) + 1),
+                         json::parse("16777217"), json(1e300),
+                         json(std::numeric_limits<std::uint64_t>::max()));
+    auto withData = GENERATE(false, true);
+    json j{{"cols", cols}};
+    if (withData) j["data"] = json::object();
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSet()));
+}
+
+TEST_CASE("FluidDataSet loads JSON whose \"cols\" is a whole number from 0 to 16777216","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+    auto cols = GENERATE(json(0), json(3.0), json::parse("16777216"));
+    auto withData = GENERATE(false, true);
+    json j{{"cols", cols}};
+    if (withData) j["data"] = json::object();
+    CAPTURE(j.dump());
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, DataSet()));
+    auto d = j.get<DataSet>();
+    CHECK(d.size() == 0);
+    CHECK(d.dims() == cols.get<fluid::index>());
 }
 
 TEST_CASE("FluidDataSet loads JSON with a point given as an object without throwing","[FluidDataSet]")

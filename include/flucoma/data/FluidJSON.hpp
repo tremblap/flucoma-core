@@ -18,6 +18,8 @@
 #include "../algorithms/public/Standardization.hpp"
 #include "../algorithms/public/LabelSetEncoder.hpp"
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -113,11 +115,33 @@ void to_json(nlohmann::json &j, const FluidTensorView<T, 2> &t) {
 
 namespace impl {
 
-// The JSON of a DataSet or DataSeries: "cols", a number, and "data", an object
-// of its points or series. "data" may be missing: to_json left it out when
-// there were none, before it always wrote it.
+// The largest "cols" a DataSet or DataSeries may have in JSON: far more values
+// than any point or frame has in practice, yet few enough that the buffers and
+// vectors of that many which some clients make, even for an empty set (see
+// DataSetClient::getPoint()), are no trouble
+constexpr index maxCols = index{1} << 24;
+
+// Whether c is a "cols": a whole number from 0 to maxCols. It is read by its
+// JSON type, as a number past what an index holds can't be read as one.
+inline bool isColsJSON(const nlohmann::json &c) {
+  if (c.is_number_unsigned())
+    return c.get<std::uint64_t>() <= asUnsigned(maxCols);
+  if (c.is_number_integer()) {
+    auto cols = c.get<std::int64_t>();
+    return cols >= 0 && cols <= maxCols;
+  }
+  if (c.is_number_float()) {
+    auto cols = c.get<double>();
+    return cols >= 0 && cols <= maxCols && std::trunc(cols) == cols;
+  }
+  return false;
+}
+
+// The JSON of a DataSet or DataSeries: "cols", as isColsJSON() allows, and
+// "data", an object of its points or series. "data" may be missing: to_json
+// left it out when there were none, before it always wrote it.
 inline bool checkDataJSON(const nlohmann::json &j) {
-  return fluid::check_json(j, {"cols"}, {JSONTypes::NUMBER}) &&
+  return j.contains("cols") && isColsJSON(j.at("cols")) &&
          (!j.contains("data") || j.at("data").is_object());
 }
 
@@ -146,7 +170,8 @@ template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSet<std::string, T, 1> &ds) {
   index pointSize = j.at("cols").get<index>();
   ds.resize(pointSize);
-  if (!j.contains("data")) return; // no points
+  // no points: allocate nothing to read them into
+  if (!j.contains("data") || j.at("data").empty()) return;
   auto rows = j.at("data");
   FluidTensor<T, 1> tmp(pointSize);
   for (auto r = rows.begin(); r != rows.end(); ++r) {
@@ -208,7 +233,8 @@ template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSeries<std::string, T, 1> &ds) {
   index pointSize = j.at("cols").get<index>();
   ds.resize(pointSize);
-  if (!j.contains("data")) return; // no series
+  // no series: allocate nothing to read their frames into
+  if (!j.contains("data") || j.at("data").empty()) return;
 
   auto data = j.at("data");
   FluidTensor<T, 1> tmp(pointSize);
