@@ -91,6 +91,21 @@ TEST_CASE("DTWClassifierClient predicts nothing before it is fitted","[DTWClassi
     CHECK(t.client.predictSeries(nullptr).message() == fluid::client::NoDataFitted);
 }
 
+TEST_CASE("DTW clients load untrained models saved before \"data\" was always written","[DTWClassifierClient][DTWRegressorClient]")
+{
+    // as each saved an untrained model then: "data" was left out of its parts
+    TestClient<DTWClassifierClient> classifier;
+    REQUIRE(classifier.client.load(R"({"labels":{"cols":1},"series":{"cols":0}})").ok());
+    CHECK(classifier.client.size().value() == 0);
+    CHECK(classifier.client.predictSeries(buffer(2, 3)).message() == fluid::client::NoDataFitted);
+
+    TestClient<DTWRegressorClient> regressor;
+    REQUIRE(regressor.client.load(R"({"mappings":{"cols":0},"series":{"cols":0}})").ok());
+    CHECK(regressor.client.size().value() == 0);
+    auto out = buffer(1, 1);
+    CHECK(regressor.client.predictSeries(buffer(2, 3), out).message() == fluid::client::NoDataFitted);
+}
+
 TEST_CASE("DTWRegressorClient refuses query buffers it can't use","[DTWRegressorClient]")
 {
     TestClient<DTWRegressorClient> t;

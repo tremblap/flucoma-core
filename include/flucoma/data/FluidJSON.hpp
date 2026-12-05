@@ -106,14 +106,26 @@ void to_json(nlohmann::json &j, const FluidTensorView<T, 2> &t) {
   }
 }
 
+namespace impl {
+
+// The JSON of a DataSet or DataSeries: "cols", a number, and "data", an object
+// of its points or series. "data" may be missing: to_json left it out when
+// there were none, before it always wrote it.
+inline bool checkDataJSON(const nlohmann::json &j) {
+  return fluid::check_json(j, {"cols"}, {JSONTypes::NUMBER}) &&
+         (!j.contains("data") || j.at("data").is_object());
+}
+
+} // namespace impl
+
 // FluidDataSet
 template <typename T>
 void to_json(nlohmann::json &j, const FluidDataSet<std::string, T, 1> &ds) {
   auto ids = ds.getIds();
   auto data = ds.getData();
   j["cols"] = ds.pointSize();
-  j["data"] = nlohmann::json::object(); // even with no points, as check_json
-                                        // and from_json need it
+  j["data"] = nlohmann::json::object(); // even with no points, for earlier
+                                        // versions' check_json, which needs it
   for (index r = 0; r < ds.size(); r++) {
     j["data"][ids[r]] = data.row(r);
   }
@@ -122,17 +134,15 @@ void to_json(nlohmann::json &j, const FluidDataSet<std::string, T, 1> &ds) {
 template <typename T>
 bool check_json(const nlohmann::json &j,
                 const FluidDataSet<std::string, T, 1> &) {
-  return fluid::check_json(j,
-    {"data", "cols"},
-    {JSONTypes::OBJECT, JSONTypes::NUMBER}
-  );
+  return impl::checkDataJSON(j);
 }
 
 template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSet<std::string, T, 1> &ds) {
-  auto rows = j.at("data");
   index pointSize = j.at("cols").get<index>();
   ds.resize(pointSize);
+  if (!j.contains("data")) return; // no points
+  auto rows = j.at("data");
   FluidTensor<T, 1> tmp(pointSize);
   for (auto r = rows.begin(); r != rows.end(); ++r) {
     r.value().get_to(tmp);
@@ -146,8 +156,8 @@ void to_json(nlohmann::json &j, const FluidDataSeries<std::string, T, 1> &ds) {
   auto ids = ds.getIds();
   auto data = ds.getData();
   j["cols"] = ds.pointSize();
-  j["data"] = nlohmann::json::object(); // even with no series, as check_json
-                                        // and from_json need it
+  j["data"] = nlohmann::json::object(); // even with no series, for earlier
+                                        // versions' check_json, which needs it
   std::stringstream timestring;
   for (index r = 0; r < ds.size(); r++) {
     auto series = data[r];
@@ -166,10 +176,7 @@ void to_json(nlohmann::json &j, const FluidDataSeries<std::string, T, 1> &ds) {
 template <typename T>
 bool check_json(const nlohmann::json &j,
                 const FluidDataSeries<std::string, T, 1> &) {
-  return fluid::check_json(j,
-    {"cols", "data"},
-    {JSONTypes::NUMBER, JSONTypes::OBJECT}
-  );
+  return impl::checkDataJSON(j);
 }
 
 namespace impl {
@@ -194,11 +201,12 @@ inline index frameTime(const std::string &key) {
 
 template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSeries<std::string, T, 1> &ds) {
-  auto data = j.at("data");
   index pointSize = j.at("cols").get<index>();
-  FluidTensor<T, 1> tmp(pointSize);
-  
   ds.resize(pointSize);
+  if (!j.contains("data")) return; // no series
+
+  auto data = j.at("data");
+  FluidTensor<T, 1> tmp(pointSize);
 
   for (auto r = data.begin(); r != data.end(); ++r) 
   {

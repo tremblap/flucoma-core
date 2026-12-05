@@ -368,7 +368,6 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON","[FluidDataSeries
 
     nlohmann::json j = src;
     CHECK(fluid::check_json(j, src));
-    CHECK_FALSE(fluid::check_json(nlohmann::json{{"cols", 2}}, src));
 
     DataSeries dst;
     j.get_to(dst);
@@ -389,6 +388,30 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON when empty","[Flui
     auto dst = j.get<DataSeries>();
     CHECK(dst.size() == 0);
     CHECK(dst.dims() == 3);
+}
+
+TEST_CASE("FluidDataSeries loads JSON without \"data\" as empty","[FluidDataSeries]")
+{
+    // as to_json wrote a DataSeries with no series before it always wrote "data"
+    nlohmann::json j{{"cols", 3}};
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, DataSeries()));
+    auto d = j.get<DataSeries>();
+    CHECK(d.size() == 0);
+    CHECK(d.dims() == 3);
+}
+
+TEST_CASE("FluidDataSeries refuses JSON without numeric \"cols\" or with \"data\" that isn't an object","[FluidDataSeries]")
+{
+    using json = nlohmann::json;
+    auto j = GENERATE(json{{"data", json::object()}},
+                      json{{"cols", "3"}, {"data", json::object()}},
+                      json{{"cols", 3}, {"data", json::array()}},
+                      json{{"cols", 3}, {"data", nullptr}},
+                      json::array(), json(3));
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSeries()));
 }
 
 // the keys of a series' frames, each padded with zeros to width digits

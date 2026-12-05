@@ -186,6 +186,30 @@ TEST_CASE("FluidDataSet survives a round trip through JSON when empty","[FluidDa
     CHECK(dst.dims() == 5);
 }
 
+TEST_CASE("FluidDataSet loads JSON without \"data\" as empty","[FluidDataSet]")
+{
+    // as to_json wrote a DataSet with no points before it always wrote "data"
+    nlohmann::json j{{"cols", 3}};
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, DataSet()));
+    auto d = j.get<DataSet>();
+    CHECK(d.size() == 0);
+    CHECK(d.dims() == 3);
+}
+
+TEST_CASE("FluidDataSet refuses JSON without numeric \"cols\" or with \"data\" that isn't an object","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+    auto j = GENERATE(json{{"data", json::object()}},
+                      json{{"cols", "3"}, {"data", json::object()}},
+                      json{{"cols", 3}, {"data", json::array()}},
+                      json{{"cols", 3}, {"data", nullptr}},
+                      json::array(), json(3));
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSet()));
+}
+
 TEST_CASE("FluidDataSet prints consistent summaries for approval","[FluidDataSet]")
 {
     using namespace ApprovalTests; 
