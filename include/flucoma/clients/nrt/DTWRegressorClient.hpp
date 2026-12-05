@@ -189,7 +189,7 @@ public:
     if (!sourcePtr) return Error(NoDataSeries);
 
     auto destPtr = dest.get().lock();
-    if (!destPtr) return Error(NoLabelSet);
+    if (!destPtr) return Error(NoDataSet);
 
     auto dataSeries = sourcePtr->getDataSeries();
     if (dataSeries.size() == 0) return Error(EmptyDataSeries);

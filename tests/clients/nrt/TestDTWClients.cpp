@@ -343,3 +343,21 @@ TEST_CASE("DTWRegressorClient gives each series the mapping with its id","[DTWRe
     REQUIRE(reloaded.client.load(t.client.dump().value()).ok());
     check(reloaded.client, ", reloaded");
 }
+
+TEST_CASE("DTW clients name the kind of destination that doesn't exist","[DTWClassifierClient][DTWRegressorClient]")
+{
+    // their source DataSeries exists: the classifier predicts into a LabelSet
+    // and the regressor into a DataSet
+    NamedClient<fluid::client::dataseries::DataSeriesClient> source("dtwPredictSource");
+    const fluid::client::InputDataSeriesClientRef sourceRef("dtwPredictSource");
+
+    TestClient<DTWClassifierClient> classifier;
+    CHECK(classifier.client
+              .predict(sourceRef, fluid::client::LabelSetClientRef("dtwNoSuchLabelSet"))
+              .message() == fluid::client::NoLabelSet);
+
+    TestClient<DTWRegressorClient> regressor;
+    CHECK(regressor.client
+              .predict(sourceRef, fluid::client::DataSetClientRef("dtwNoSuchDataSet"))
+              .message() == fluid::client::NoDataSet);
+}
