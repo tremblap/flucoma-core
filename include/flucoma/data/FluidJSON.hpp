@@ -201,6 +201,12 @@ bool arePointsJSON(const nlohmann::json &j, index cols) {
   });
 }
 
+// Whether x is null or an empty array, as a model's matrix of no rows is
+// written, or may be given
+inline bool isEmptyJSON(const nlohmann::json &x) {
+  return x.is_null() || (x.is_array() && x.empty());
+}
+
 } // namespace impl
 
 // FluidDataSet
@@ -365,17 +371,29 @@ inline void to_json(nlohmann::json &j, const KDTree &tree) {
   j["ids"] = FluidTensorView<std::string, 1>(treeData.ids);
 }
 
+// A tree of no points, as KDTree() and clear() leave it, writes "tree" and
+// "data" as null: it loads as an unfitted tree, as every client refuses to fit
+// a tree to an empty DataSet
 inline bool check_json(const nlohmann::json &j, const KDTree &) {
-  return fluid::check_json(j,
-    {"rows", "cols", "data", "tree", "ids"},
-    {JSONTypes::NUMBER, JSONTypes::NUMBER,
-      JSONTypes::ARRAY, JSONTypes::ARRAY, JSONTypes::ARRAY
-    }
-  );
+  using fluid::impl::isEmptyJSON, fluid::impl::isIndexJSON;
+  if (!j.contains("rows") || !j.contains("cols") ||
+      !isIndexJSON(j.at("rows")) || !isIndexJSON(j.at("cols")))
+    return false;
+  if (j.at("rows").get<index>() == 0)
+    return j.contains("data") && j.contains("tree") && j.contains("ids") &&
+           isEmptyJSON(j.at("data")) && isEmptyJSON(j.at("tree")) &&
+           isEmptyJSON(j.at("ids"));
+  return fluid::check_json(j, {"data", "tree", "ids"},
+                           {JSONTypes::ARRAY, JSONTypes::ARRAY, JSONTypes::ARRAY});
 }
 
 inline void from_json(const nlohmann::json &j, KDTree &tree) {
   index rows = j.at("rows").get<index>();
+  if (rows == 0) // an unfitted tree, see check_json()
+  {
+    tree.clear();
+    return;
+  }
   index cols = j.at("cols").get<index>();
   KDTree::FlatData treeData(rows, cols);
   j.at("tree").get_to(treeData.tree);
