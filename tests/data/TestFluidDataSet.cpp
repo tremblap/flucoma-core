@@ -245,7 +245,7 @@ TEST_CASE("FluidDataSet refuses JSON without numeric \"cols\" or with \"data\" t
     CHECK_FALSE(fluid::check_json(j, DataSet()));
 }
 
-TEST_CASE("FluidDataSet refuses JSON whose \"cols\" isn't a whole number from 0 to 16777216","[FluidDataSet]")
+TEST_CASE("FluidDataSet refuses JSON without points whose \"cols\" isn't a whole number from 0 to 16777216","[FluidDataSet]")
 {
     using json = nlohmann::json;
     // negative, fractional, past 2^24, past what an index holds: as signed,
@@ -260,7 +260,7 @@ TEST_CASE("FluidDataSet refuses JSON whose \"cols\" isn't a whole number from 0 
     CHECK_FALSE(fluid::check_json(j, DataSet()));
 }
 
-TEST_CASE("FluidDataSet loads JSON whose \"cols\" is a whole number from 0 to 16777216","[FluidDataSet]")
+TEST_CASE("FluidDataSet loads JSON without points whose \"cols\" is a whole number from 0 to 16777216","[FluidDataSet]")
 {
     using json = nlohmann::json;
     auto cols = GENERATE(json(0), json(3.0), json::parse("16777216"));
@@ -274,6 +274,27 @@ TEST_CASE("FluidDataSet loads JSON whose \"cols\" is a whole number from 0 to 16
     auto d = j.get<DataSet>();
     CHECK(d.size() == 0);
     CHECK(d.dims() == cols.get<fluid::index>());
+}
+
+TEST_CASE("FluidDataSet JSON with points may be wider than 16777216","[FluidDataSet]")
+{
+    // as a set made from a buffer of more than 2^24 frames is written: its
+    // points hold the values "cols" says, so the file itself holds them. With
+    // the largest "cols" of a set without points lowered to 2, a set of
+    // 3-value points passes, and sets of width 3 without points still don't.
+    using json = nlohmann::json;
+    auto withPoints = json::parse(R"({"cols":3,"data":{"a":[1,2,3]}})");
+    CHECK(fluid::impl::checkDataJSON(withPoints, 2));
+    CHECK_FALSE(fluid::impl::checkDataJSON(json::parse(R"({"cols":3,"data":{}})"), 2));
+    CHECK_FALSE(fluid::impl::checkDataJSON(json::parse(R"({"cols":3})"), 2));
+    CHECK(fluid::impl::checkDataJSON(json::parse(R"({"cols":2,"data":{}})"), 2));
+
+    // its "cols" is still a whole number an index holds
+    auto cols = GENERATE(json(-1), json(3.5), json(1e300),
+                         json(std::numeric_limits<std::uint64_t>::max()));
+    withPoints["cols"] = cols;
+    CAPTURE(withPoints.dump());
+    CHECK_FALSE(fluid::impl::checkDataJSON(withPoints, 2));
 }
 
 TEST_CASE("LabelSets refuse JSON whose \"cols\" isn't 1 (or 0 with no labels)","[FluidDataSet]")

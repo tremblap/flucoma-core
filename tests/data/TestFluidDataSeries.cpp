@@ -442,7 +442,7 @@ TEST_CASE("FluidDataSeries refuses JSON without numeric \"cols\" or with \"data\
     CHECK_FALSE(fluid::check_json(j, DataSeries()));
 }
 
-TEST_CASE("FluidDataSeries refuses JSON whose \"cols\" isn't a whole number from 0 to 16777216","[FluidDataSeries]")
+TEST_CASE("FluidDataSeries refuses JSON without series whose \"cols\" isn't a whole number from 0 to 16777216","[FluidDataSeries]")
 {
     using json = nlohmann::json;
     // negative, fractional, past 2^24, past what an index holds: as signed,
@@ -457,7 +457,7 @@ TEST_CASE("FluidDataSeries refuses JSON whose \"cols\" isn't a whole number from
     CHECK_FALSE(fluid::check_json(j, DataSeries()));
 }
 
-TEST_CASE("FluidDataSeries loads JSON whose \"cols\" is a whole number from 0 to 16777216","[FluidDataSeries]")
+TEST_CASE("FluidDataSeries loads JSON without series whose \"cols\" is a whole number from 0 to 16777216","[FluidDataSeries]")
 {
     using json = nlohmann::json;
     auto cols = GENERATE(json(0), json(3.0), json::parse("16777216"));
@@ -471,6 +471,27 @@ TEST_CASE("FluidDataSeries loads JSON whose \"cols\" is a whole number from 0 to
     auto d = j.get<DataSeries>();
     CHECK(d.size() == 0);
     CHECK(d.dims() == cols.get<fluid::index>());
+}
+
+TEST_CASE("FluidDataSeries JSON with series may be wider than 16777216","[FluidDataSeries]")
+{
+    // as a set made from buffers of more than 2^24 channels is written: its
+    // frames hold the values "cols" says, so the file itself holds them. With
+    // the largest "cols" of a set without series lowered to 2, a set of
+    // 3-value frames passes, and sets of width 3 without series still don't.
+    using json = nlohmann::json;
+    auto withSeries = json::parse(R"({"cols":3,"data":{"s":{"0":[1,2,3]}}})");
+    CHECK(fluid::impl::checkDataJSON(withSeries, 2));
+    CHECK_FALSE(fluid::impl::checkDataJSON(json::parse(R"({"cols":3,"data":{}})"), 2));
+    CHECK_FALSE(fluid::impl::checkDataJSON(json::parse(R"({"cols":3})"), 2));
+    CHECK(fluid::impl::checkDataJSON(json::parse(R"({"cols":2,"data":{}})"), 2));
+
+    // its "cols" is still a whole number an index holds
+    auto cols = GENERATE(json(-1), json(3.5), json(1e300),
+                         json(std::numeric_limits<std::uint64_t>::max()));
+    withSeries["cols"] = cols;
+    CAPTURE(withSeries.dump());
+    CHECK_FALSE(fluid::impl::checkDataJSON(withSeries, 2));
 }
 
 TEST_CASE("FluidDataSeries refuses JSON with a frame that isn't \"cols\" values","[FluidDataSeries]")

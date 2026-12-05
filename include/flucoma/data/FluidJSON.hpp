@@ -139,34 +139,47 @@ void to_json(nlohmann::json &j, const FluidTensorView<T, 2> &t) {
 
 namespace impl {
 
-// The largest "cols" a DataSet or DataSeries may have in JSON: far more values
-// than any point or frame has in practice, yet few enough that the buffers and
-// vectors of that many which some clients make, even for an empty set (see
-// DataSetClient::getPoint()), are no trouble
+// The largest "cols" a DataSet or DataSeries without points or series may have
+// in JSON: far more values than any point or frame has in practice, yet few
+// enough that the buffers and vectors of that many which some clients make,
+// even for an empty set (see DataSetClient::getPoint()), are no trouble. With
+// points or series it may be wider, as each of their points or frames must
+// then hold that many values (see isPointJSON()): the file itself holds them.
 constexpr index maxCols = index{1} << 24;
 
-// Whether c is a "cols": a whole number from 0 to maxCols. It is read by its
-// JSON type, as a number past what an index holds can't be read as one.
-inline bool isColsJSON(const nlohmann::json &c) {
+// The largest whole number an index holds
+constexpr index maxIndex = std::numeric_limits<index>::max();
+
+// Whether c is a whole number from 0 to max. It is read by its JSON type, as a
+// number past what an index holds can't be read as one.
+inline bool isIndexJSON(const nlohmann::json &c, index max = maxIndex) {
   if (c.is_number_unsigned())
-    return c.get<std::uint64_t>() <= asUnsigned(maxCols);
+    return c.get<std::uint64_t>() <= asUnsigned(max);
   if (c.is_number_integer()) {
-    auto cols = c.get<std::int64_t>();
-    return cols >= 0 && cols <= maxCols;
+    auto value = c.get<std::int64_t>();
+    return value >= 0 && value <= max;
   }
   if (c.is_number_float()) {
-    auto cols = c.get<double>();
-    return cols >= 0 && cols <= maxCols && std::trunc(cols) == cols;
+    // an index holds less than 2^63, though maxIndex as a double rounds up to
+    // it
+    auto value = c.get<double>();
+    return value >= 0 && value < 0x1p63 && value <= static_cast<double>(max) &&
+           std::trunc(value) == value;
   }
   return false;
 }
 
-// The JSON of a DataSet or DataSeries: "cols", as isColsJSON() allows, and
-// "data", an object of its points or series. "data" may be missing: to_json
-// left it out when there were none, before it always wrote it.
-inline bool checkDataJSON(const nlohmann::json &j) {
-  return j.contains("cols") && isColsJSON(j.at("cols")) &&
-         (!j.contains("data") || j.at("data").is_object());
+// The JSON of a DataSet or DataSeries: "cols", a whole number, and "data", an
+// object of its points or series. "data" may be missing: to_json left it out
+// when there were none, before it always wrote it. Without any, "cols" may be
+// at most maxColsWithoutData.
+inline bool checkDataJSON(const nlohmann::json &j,
+                          index maxColsWithoutData = maxCols) {
+  if (!j.contains("cols")) return false;
+  if (!j.contains("data")) return isIndexJSON(j.at("cols"), maxColsWithoutData);
+  const nlohmann::json &data = j.at("data");
+  return data.is_object() &&
+         isIndexJSON(j.at("cols"), data.empty() ? maxColsWithoutData : maxIndex);
 }
 
 // Whether p is a point of cols Ts: an array of cols values, as to_json writes
