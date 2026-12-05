@@ -6,7 +6,9 @@
 #include <flucoma/data/FluidJSON.hpp>
 #include <catch2/catch_all.hpp>
 
+#include <iomanip>
 #include <numeric>
+#include <sstream>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -351,6 +353,45 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON","[FluidDataSeries
     CHECK(dst.getNumFrames("s") == frames);
     REQUIRE_THAT(dst.getSeries("s"), Catch::Matchers::RangeEquals(s));
     REQUIRE_THAT(dst.getSeries("t"), Catch::Matchers::RangeEquals(t));
+}
+
+// the keys of a series' frames, each padded with zeros to width digits
+static std::vector<std::string> frameKeys(fluid::index frames, int width)
+{
+    std::vector<std::string> keys;
+    for (fluid::index t = 0; t < frames; t++)
+    {
+        std::ostringstream key;
+        key << std::setw(width) << std::setfill('0') << t;
+        keys.push_back(key.str());
+    }
+    return keys;
+}
+
+TEST_CASE("FluidDataSeries loads frames in time order whatever their keys' padding","[FluidDataSeries]")
+{
+    // nlohmann::json keeps keys in lexicographic order, which isn't time order
+    // for any of these
+    auto keys = GENERATE(
+        frameKeys(11, 1),  // as to_json padded them before it was fixed,
+        frameKeys(101, 2), // one digit short for 11, 101, 1001... frames
+        frameKeys(12, 1),  // not padded at all
+        std::vector<std::string>({"0", "1", "002"})); // padded unevenly
+    CAPTURE(keys.size(), keys.back());
+
+    nlohmann::json j;
+    j["cols"] = 1;
+    for (auto const& key : keys) // each frame holds its time
+        j["data"]["s"][key] = std::vector<double>{std::stod(key)};
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, DataSeries()));
+    auto d = j.get<DataSeries>();
+
+    std::vector<double> times(keys.size());
+    std::iota(times.begin(), times.end(), 0);
+    CHECK(d.getNumFrames("s") == fluid::asSigned(keys.size()));
+    REQUIRE_THAT(d.getSeries("s"), Catch::Matchers::RangeEquals(times));
 }
 
 TEST_CASE("FluidDataSeries prints consistent summaries for approval","[FluidDataSeries]")

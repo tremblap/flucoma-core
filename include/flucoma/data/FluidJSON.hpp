@@ -17,7 +17,9 @@
 #include "../algorithms/public/UMAP.hpp"
 #include "../algorithms/public/Standardization.hpp"
 #include "../algorithms/public/LabelSetEncoder.hpp"
+#include <algorithm>
 #include <fstream>
+#include <limits>
 #include <nlohmann/json.hpp>
 
 namespace fluid {
@@ -166,6 +168,26 @@ bool check_json(const nlohmann::json &j,
   );
 }
 
+namespace impl {
+
+// The time a DataSeries frame key stands for, whatever its zero padding. Keys
+// that aren't decimal numbers, or are too long to be one, count as later than
+// any time.
+inline index frameTime(const std::string &key) {
+  constexpr index later = std::numeric_limits<index>::max();
+  if (key.empty()) return later;
+  index time = 0;
+  for (char c : key) {
+    if (c < '0' || c > '9') return later;
+    index digit = c - '0';
+    if (time > (later - digit) / 10) return later;
+    time = time * 10 + digit;
+  }
+  return time;
+}
+
+} // namespace impl
+
 template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSeries<std::string, T, 1> &ds) {
   auto data = j.at("data");
@@ -176,9 +198,19 @@ void from_json(const nlohmann::json &j, FluidDataSeries<std::string, T, 1> &ds) 
 
   for (auto r = data.begin(); r != data.end(); ++r) 
   {
-    for (auto s = r->begin(); s != r->end(); ++s) 
+    // add the frames in the order of the times their keys stand for: the order
+    // nlohmann::json keeps them in is lexicographic, which is time order only
+    // if they all have the same width (not so in files saved before to_json
+    // padded them correctly, nor in many written by hand)
+    std::vector<std::pair<index, const nlohmann::json *>> frames;
+    for (auto &s : r->items())
+      frames.emplace_back(impl::frameTime(s.key()), &s.value());
+    std::stable_sort(frames.begin(), frames.end(),
+                     [](const auto &a, const auto &b) { return a.first < b.first; });
+
+    for (auto &frame : frames)
     {
-      s.value().get_to(tmp);
+      frame.second->get_to(tmp);
       ds.addFrame(r.key(), FluidTensorView<T, 1>{tmp});
     }
   }
