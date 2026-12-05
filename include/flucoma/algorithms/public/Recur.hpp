@@ -50,6 +50,12 @@ public:
 
   Recur(Recur<CellType>& other)
   {
+    if (!other.mInitialized)
+    {
+      makeUnfitted();
+      return;
+    }
+
     resize(other.mSizes);
 
     mTrained = other.mTrained;
@@ -64,6 +70,12 @@ public:
 
   Recur(Recur<CellType>&& other)
   {
+    if (!other.mInitialized)
+    {
+      makeUnfitted();
+      return;
+    }
+
     mSizes = std::move(other.mSizes);
     mSize = mSizes.size() - 1;
 
@@ -83,6 +95,12 @@ public:
 
   Recur<CellType>& operator=(Recur<CellType>& other)
   {
+    if (!other.mInitialized)
+    {
+      makeUnfitted();
+      return *this;
+    }
+
     resize(other.mSizes);
 
     mTrained = other.mTrained;
@@ -99,6 +117,12 @@ public:
 
   Recur<CellType>& operator=(Recur<CellType>&& other)
   {
+    if (!other.mInitialized)
+    {
+      makeUnfitted();
+      return *this;
+    }
+
     mSizes = std::move(other.mSizes);
     mSize = mSizes.size() - 1;
 
@@ -436,6 +460,20 @@ public:
   };
 
 private:
+  // Unfitted, as a new LSTM is: no sizes and no layers. Copies and moves of
+  // an unfitted LSTM are made so, as its sizes, of which it has none, would
+  // give them -1 layers
+  void makeUnfitted()
+  {
+    mSizes.resize(0);
+    mSize = 0;
+    mParams.clear();
+    mStates.clear();
+    mCells.clear();
+    mTrained = false;
+    mInitialized = false;
+  }
+
   bool mInitialized{false};
   bool mTrained{false};
 
