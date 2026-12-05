@@ -60,7 +60,12 @@ template <typename T, typename Validator>
 void from_json(const nlohmann::json &j, FluidTensor<T, 1>& t, Validator&& validate)
 {
   using namespace nlohmann;
-  if((t.size() > 1 && !j.is_array()) || (j.size() < asUnsigned(t.size()))) return;
+  // a point is an array of values, or for one value the value itself: leave t
+  // as it is for anything else, such as an object, whose iterators can't be
+  // offset as below
+  if (j.is_object() || (t.size() > 1 && !j.is_array()) ||
+      (j.size() < asUnsigned(t.size())))
+    return;
   for(auto&& el:j)if(!validate(el)) return;
   std::transform(j.begin(), j.begin() + t.size(), t.begin(), [](const json& x)
   {return x.get<T>();});

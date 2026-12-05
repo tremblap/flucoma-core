@@ -414,6 +414,23 @@ TEST_CASE("FluidDataSeries refuses JSON without numeric \"cols\" or with \"data\
     CHECK_FALSE(fluid::check_json(j, DataSeries()));
 }
 
+TEST_CASE("FluidDataSeries loads JSON with a frame given as an object without throwing","[FluidDataSeries]")
+{
+    // a frame is an array of values, or for one value the value itself: one
+    // given as an object is malformed, which mustn't throw, whatever the width
+    auto cols = GENERATE(0, 1, 2);
+    CAPTURE(cols);
+    const std::vector<double> sevens(static_cast<std::size_t>(cols), 7);
+    nlohmann::json j{{"cols", cols}};
+    j["data"]["s"]["0"] = sevens;
+    j["data"]["t"]["0"] = {{"k", 1}};
+
+    REQUIRE(fluid::check_json(j, DataSeries()));
+    DataSeries d;
+    REQUIRE_NOTHROW(j.get_to(d));
+    REQUIRE_THAT(d.getSeries("s"), Catch::Matchers::RangeEquals(sevens));
+}
+
 // the keys of a series' frames, each padded with zeros to width digits
 static std::vector<std::string> frameKeys(fluid::index frames, int width)
 {
