@@ -249,3 +249,68 @@ TEST_CASE("KNN clients refuse to fit points without labels or targets","[KNNClas
     CHECK(fittedRegressor.message() == missing);
     CHECK_FALSE(regressor.client.initialized());
 }
+
+TEST_CASE("KNNClassifierClient maps labels to indices after loading a model","[KNNClassifierClient]")
+{
+    // the real-time query outputs the index encodeIndex() gives the label it
+    // predicts, which was -1 for every label after read() or load()
+    TestClient<KNNClassifierClient> t;
+    REQUIRE(t.client.load(classifierJSON().dump()).ok());
+    CHECK(t.client.encodeIndex("x") == 0);
+    CHECK(t.client.encodeIndex("y") == 1);
+    CHECK(t.client.encodeIndex("z") == 2);
+}
+
+TEST_CASE("KNNClassifierClient maps only the labels of its model to indices","[KNNClassifierClient]")
+{
+    TestClient<KNNClassifierClient> t;
+    REQUIRE(t.client.load(classifierJSON().dump()).ok());
+
+    // another model: a, b and c labelled w, x and w
+    auto other = classifierJSON();
+    other["labels"]["data"]["a"] = nlohmann::json::array({"w"});
+    other["labels"]["data"]["b"] = nlohmann::json::array({"x"});
+    other["labels"]["data"]["c"] = nlohmann::json::array({"w"});
+    REQUIRE(t.client.load(other.dump()).ok());
+    CHECK(t.client.encodeIndex("w") == 0);
+    CHECK(t.client.encodeIndex("x") == 1);
+    CHECK(t.client.encodeIndex("y") == -1);
+    CHECK(t.client.encodeIndex("z") == -1);
+
+    // and none once cleared
+    REQUIRE(t.client.clear().ok());
+    CHECK(t.client.encodeIndex("w") == -1);
+    CHECK(t.client.encodeIndex("x") == -1);
+}
+
+TEST_CASE("KNNClassifierClient maps labels to indices as a new client does when fitted again","[KNNClassifierClient]")
+{
+    // the labels of each model fitted before were kept, shifting the indices
+    NamedClient<fluid::client::dataset::DataSetClient> points("knnRefitPoints");
+    points.client().setDataSet(threePoints());
+    NamedClient<fluid::client::labelset::LabelSetClient> first("knnRefitFirst");
+    first.client().setLabelSet(threeLabels()); // x, y and z
+
+    // a, b and c labelled z, w and z
+    LabelSet relabelled(1);
+    const std::vector<std::string> names{"z", "w", "z"};
+    for (std::size_t i = 0; i < ids.size(); i++)
+        relabelled.add(ids[i], FluidTensor<std::string, 1>{names[i]});
+    NamedClient<fluid::client::labelset::LabelSetClient> second("knnRefitSecond");
+    second.client().setLabelSet(relabelled);
+
+    const fluid::client::InputDataSetClientRef pointsRef("knnRefitPoints");
+    TestClient<KNNClassifierClient> refitted;
+    REQUIRE(refitted.client.fit(pointsRef, fluid::client::InputLabelSetClientRef("knnRefitFirst")).ok());
+    REQUIRE(refitted.client.fit(pointsRef, fluid::client::InputLabelSetClientRef("knnRefitSecond")).ok());
+    TestClient<KNNClassifierClient> fresh;
+    REQUIRE(fresh.client.fit(pointsRef, fluid::client::InputLabelSetClientRef("knnRefitSecond")).ok());
+
+    for (std::string label : {"w", "x", "y", "z"})
+    {
+        CAPTURE(label);
+        CHECK(refitted.client.encodeIndex(label) == fresh.client.encodeIndex(label));
+    }
+    CHECK(fresh.client.encodeIndex("z") == 0);
+    CHECK(fresh.client.encodeIndex("w") == 1);
+}
