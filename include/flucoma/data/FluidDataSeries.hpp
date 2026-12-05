@@ -154,6 +154,8 @@ public:
   bool updateFrame(idType const& id, index time,
                    FluidTensorView<const dataType, N> frame)
   {
+    assert(sameExtents(mDim, frame.descriptor()));
+
     auto pos = mIndex.find(id);
     if (pos == mIndex.end()) return false;
 

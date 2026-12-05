@@ -172,7 +172,7 @@ public:
     if (!buf.exists()) return Error(InvalidBuffer);
     if (buf.numFrames() < mAlgorithm.dims()) return Error(WrongPointSize);
 
-    RealVector frame(buf.numFrames());
+    RealVector frame(mAlgorithm.dims()); // the buffer's first dims() values
     frame <<= buf.samps(0, mAlgorithm.dims(), 0);
 
     return mAlgorithm.updateFrame(id, time, frame) ? OK()
@@ -205,7 +205,7 @@ public:
       if (!buf.exists()) return Error(InvalidBuffer);
       if (buf.numFrames() < mAlgorithm.dims()) return Error(WrongPointSize);
 
-      RealVector frame(buf.numFrames());
+      RealVector frame(mAlgorithm.dims()); // the buffer's first dims() values
       frame <<= buf.samps(0, mAlgorithm.dims(), 0);
 
       bool result = mAlgorithm.updateFrame(id, time, frame);

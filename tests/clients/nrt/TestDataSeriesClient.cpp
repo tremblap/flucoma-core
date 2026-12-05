@@ -82,3 +82,21 @@ TEST_CASE("DataSeriesClient refuses series of the wrong width in updateSeries an
     CHECK(c.setSeries("a", in).message() == fluid::client::WrongPointSize);
     CHECK(stored(c, "a") == values(2, 3));
 }
+
+TEST_CASE("DataSeriesClient updates and sets frames from buffers at least a frame long","[DataSeriesClient]")
+{
+    TestClient t;
+    auto& c = t.client;
+    REQUIRE(c.addSeries("a", buffer(2, 3)).ok());
+
+    // a frame's values come from the frames of a buffer's first channel
+    CHECK(c.updateFrame("a", 1, buffer(1, 2, 100)).ok());
+    CHECK(c.updateFrame("a", 2, buffer(1, 3, 200)).ok()); // its first 2 values
+    CHECK(c.setFrame("a", 0, buffer(1, 4, 300)).ok());
+    auto updated = std::vector<double>{300, 301, 100, 101, 200, 201};
+    CHECK(stored(c, "a") == updated);
+
+    CHECK(c.updateFrame("a", 0, buffer(1, 1, 400)).message() == fluid::client::WrongPointSize);
+    CHECK(c.setFrame("a", 0, buffer(1, 1, 400)).message() == fluid::client::WrongPointSize);
+    CHECK(stored(c, "a") == updated);
+}

@@ -60,6 +60,14 @@ TEST_CASE("FluidDataSeries updateSeries with a series of the wrong width","[Flui
   d.updateSeries("a", narrower);
 }
 
+TEST_CASE("FluidDataSeries updateFrame with a frame of the wrong size","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 2> a{{0, 1, 2}};
+  FluidTensor<double, 1> frame{0, 1};
+  d.addSeries("a", a);
+  d.updateFrame("a", 0, frame);
+}
+
 TEST_CASE("FluidDataSeries getFrame with a time past the end","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
