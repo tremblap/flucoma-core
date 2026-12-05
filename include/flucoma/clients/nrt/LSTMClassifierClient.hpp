@@ -51,10 +51,17 @@ void to_json(nlohmann::json& j, const LSTMClassifierData& data)
   j["labels"] = data.encoder;
 }
 
+// A classifier's JSON, as to_json writes it: its "lstm" and its encoder's
+// "labels", whose number is that of the LSTM's outputs, as decodeOneHot()
+// reads a label for each
 bool check_json(const nlohmann::json& j, const LSTMClassifierData&)
 {
-  return fluid::check_json(j, {"lstm", "labels"},
-                           {JSONTypes::OBJECT, JSONTypes::OBJECT});
+  if (!j.contains("lstm") || !j.contains("labels") ||
+      !algorithm::check_json(j.at("lstm"), LSTMClassifierData::LSTMType()) ||
+      !algorithm::check_json(j.at("labels"), algorithm::LabelSetEncoder()))
+    return false;
+  return j.at("lstm").at("sizes").back().get<index>() ==
+         j.at("labels").at("rows").get<index>();
 }
 
 void from_json(const nlohmann::json& j, LSTMClassifierData& data)

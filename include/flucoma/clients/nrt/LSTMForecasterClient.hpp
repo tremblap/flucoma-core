@@ -139,8 +139,11 @@ public:
         sourceDataSeries.dims() != mAlgorithm.dims())
       return Error<double>(DimensionsDontMatch);
 
+    // a model of more or fewer outputs than inputs, such as an LSTMRegressor
+    // may write, is no forecaster: fit a new one in its place
     if (mTracker.changed(sourceDataSeries.dims(), get<kHidden>(),
-                         sourceDataSeries.dims()))
+                         sourceDataSeries.dims()) ||
+        mAlgorithm.inputDims() != mAlgorithm.outputDims())
     {
       mAlgorithm.init(sourceDataSeries.dims(), get<kHidden>(),
                       sourceDataSeries.dims());
@@ -157,8 +160,6 @@ public:
                               DataSeriesClientRef      targetDataSeriesClient,
                               index forecastLengthOverride = -1)
   {
-    assert(mAlgorithm.inputDims() == mAlgorithm.outputDims());
-
     index forecastLength = forecastLengthOverride < 0 ? get<kForecastLength>()
                                                       : forecastLengthOverride;
 
@@ -172,6 +173,9 @@ public:
     if (!targetClientPtr) return Error<void>(NoDataSet);
 
     if (!mAlgorithm.trained()) return Error(NoDataFitted);
+    // each output is fed back as the next input
+    if (mAlgorithm.inputDims() != mAlgorithm.outputDims())
+      return Error(DimensionsDontMatch);
     if (sourceDataSeries.dims() != mAlgorithm.dims())
       return Error(WrongPointSize);
 
@@ -217,6 +221,9 @@ public:
     if (inBuf.numFrames() == 0) return Error(EmptyBuffer);
 
     if (!mAlgorithm.trained()) return Error(NoDataFitted);
+    // each output is fed back as the next input
+    if (mAlgorithm.inputDims() != mAlgorithm.outputDims())
+      return Error(DimensionsDontMatch);
     if (inBuf.numChans() != mAlgorithm.dims()) return Error(WrongPointSize);
 
     forecastLength = forecastLength > 0 ? forecastLength : inBuf.numFrames();

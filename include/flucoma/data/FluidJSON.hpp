@@ -981,12 +981,46 @@ void to_json(nlohmann::json& j, const Recur<LSTMCell>& lstm)
   }
 }
 
+// An LSTM's JSON, as to_json writes it: the "size" of its "layers", at least
+// 1, as its clients write no unfitted LSTM, and the "sizes" of its inputs and
+// of each layer's outputs, "size" + 1 whole numbers of at least 1. Each layer
+// has its "inputWeights", "stateWeights", "forgetWeights" and "outputWeights",
+// as many vectors as its outputs of as many values as its inputs and outputs
+// together, and its "inputBias", "stateBias", "forgetBias" and "outputBias",
+// as many values as its outputs, as LSTMParam makes them.
 bool check_json(const nlohmann::json& j, const Recur<LSTMCell>&)
 {
-  return fluid::check_json(
-      j,
-      {"size", "sizes", "layers"},
-      {JSONTypes::NUMBER, JSONTypes::ARRAY, JSONTypes::ARRAY});
+  using fluid::impl::isIndexJSON, fluid::impl::isMatrixJSON,
+      fluid::impl::isPointJSON, fluid::impl::maxIndex;
+  if (!j.contains("size") || !j.contains("sizes") || !j.contains("layers") ||
+      !isIndexJSON(j.at("size")))
+    return false;
+  index                 size = j.at("size").get<index>();
+  const nlohmann::json& sizes = j.at("sizes");
+  const nlohmann::json& layers = j.at("layers");
+  if (size < 1 || !sizes.is_array() || sizes.size() != asUnsigned(size) + 1 ||
+      !std::all_of(sizes.begin(), sizes.end(),
+                   [](const nlohmann::json& s) {
+                     return isIndexJSON(s) && s.get<index>() >= 1;
+                   }) ||
+      !layers.is_array() || layers.size() != asUnsigned(size))
+    return false;
+  for (index i = 0; i < size; i++)
+  {
+    index                 inputs = sizes[asUnsigned(i)].get<index>();
+    index                 outputs = sizes[asUnsigned(i + 1)].get<index>();
+    const nlohmann::json& layer = layers[asUnsigned(i)];
+    if (!layer.is_object() || inputs > maxIndex - outputs) return false;
+    for (auto key :
+         {"inputWeights", "stateWeights", "forgetWeights", "outputWeights"})
+      if (!layer.contains(key) ||
+          !isMatrixJSON<double>(layer.at(key), outputs, inputs + outputs))
+        return false;
+    for (auto key : {"inputBias", "stateBias", "forgetBias", "outputBias"})
+      if (!layer.contains(key) || !isPointJSON<double>(layer.at(key), outputs))
+        return false;
+  }
+  return true;
 }
 
 void from_json(const nlohmann::json& j, Recur<LSTMCell>& lstm)

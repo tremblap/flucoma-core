@@ -1,14 +1,17 @@
 #include <catch2/catch_all.hpp>
 #include <flucoma/algorithms/public/KDTree.hpp>
 #include <flucoma/algorithms/public/KMeans.hpp>
+#include <flucoma/algorithms/public/LSTM.hpp>
 #include <flucoma/algorithms/public/LabelSetEncoder.hpp>
 #include <flucoma/algorithms/public/MLP.hpp>
 #include <flucoma/algorithms/public/Normalization.hpp>
 #include <flucoma/algorithms/public/PCA.hpp>
+#include <flucoma/algorithms/public/Recur.hpp>
 #include <flucoma/algorithms/public/RobustScaling.hpp>
 #include <flucoma/algorithms/public/SKMeans.hpp>
 #include <flucoma/algorithms/public/Standardization.hpp>
 #include <flucoma/algorithms/public/UMAP.hpp>
+#include <flucoma/clients/nrt/LSTMClassifierClient.hpp>
 #include <flucoma/clients/nrt/MLPClassifierClient.hpp>
 #include <flucoma/data/FluidDataSet.hpp>
 #include <flucoma/data/FluidJSON.hpp>
@@ -34,7 +37,9 @@ using fluid::algorithm::SKMeans;
 using fluid::algorithm::Standardization;
 using fluid::algorithm::UMAP;
 using DataSet = fluid::FluidDataSet<std::string, double, 1>;
+using fluid::client::lstmclassifier::LSTMClassifierData;
 using fluid::client::mlpclassifier::MLPClassifierData;
+using LSTM = fluid::algorithm::Recur<fluid::algorithm::LSTMCell>;
 
 // Points a, b and c of 2 values: {0, 1}, {2, 3} and {4, 5}
 static DataSet threePoints()
@@ -768,4 +773,115 @@ TEST_CASE("UMAP JSON keeps a and b","[UMAP]")
     CHECK(loaded.getA() == 1.5);
     CHECK(loaded.getB() == 0.75);
     CHECK(json(loaded) == j);
+}
+
+// An LSTM of the given sizes: of its inputs, then of each layer's outputs, as
+// fitted
+static LSTM lstmOf(const std::vector<fluid::index>& sizes)
+{
+    FluidTensor<fluid::index, 1> tensor(fluid::asSigned(sizes.size()));
+    for (std::size_t i = 0; i < sizes.size(); i++) tensor(fluid::asSigned(i)) = sizes[i];
+    LSTM lstm;
+    lstm.init(tensor);
+    lstm.setTrained();
+    return lstm;
+}
+
+TEST_CASE("LSTM JSON of a fitted LSTM loads the same LSTM","[LSTM]")
+{
+    json j = throughText(json(lstmOf({2, 3, 1})));
+    REQUIRE(fluid::algorithm::check_json(j, LSTM()));
+    LSTM loaded;
+    j.get_to(loaded);
+    CHECK(loaded.trained());
+    CHECK(loaded.size() == 2);
+    CHECK(loaded.inputDims() == 2);
+    CHECK(loaded.outputDims() == 1);
+    CHECK(json(loaded) == j);
+}
+
+TEST_CASE("LSTM JSON refuses layers that don't make the network it describes","[LSTM]")
+{
+    // from_json made a "trained" LSTM of no layers, read sizes it lacked as 0,
+    // gave each layer's weights whatever shape the file held, which its cells
+    // then multiplied as if they were the shapes it was made with, and threw
+    // for a layer that wasn't an object or lacked a key
+    const json fitted = throughText(json(lstmOf({2, 3, 1})));
+    auto j = fitted;
+    auto& first = j["layers"][0];
+    auto edit = GENERATE(as<std::string>{}, "no layers", "a layer fewer",
+                         "a size fewer", "a size of 0", "a size that isn't whole",
+                         "a size of layers that isn't whole", "a row of weights fewer",
+                         "a short row of weights", "a long row of weights",
+                         "a bias fewer", "another layer's weights",
+                         "a weight that isn't a number", "a layer without a bias",
+                         "a layer that isn't an object", "sizes that aren't an array");
+    CAPTURE(edit);
+    if (edit == "no layers")
+    {
+        j["size"] = 0;
+        j["sizes"] = json::array({2});
+        j["layers"] = json::array();
+    }
+    else if (edit == "a layer fewer") j["layers"].erase(1);
+    else if (edit == "a size fewer") j["sizes"].erase(2);
+    else if (edit == "a size of 0") j["sizes"][2] = 0;
+    else if (edit == "a size that isn't whole") j["sizes"][1] = 2.5;
+    else if (edit == "a size of layers that isn't whole") j["size"] = 1.5;
+    else if (edit == "a row of weights fewer") first["inputWeights"].erase(0);
+    else if (edit == "a short row of weights") first["stateWeights"][0].erase(0);
+    else if (edit == "a long row of weights") j["layers"][1]["forgetWeights"][0].push_back(0.0);
+    else if (edit == "a bias fewer") first["outputBias"].erase(0);
+    else if (edit == "another layer's weights") first["inputWeights"] = j["layers"][1]["inputWeights"];
+    else if (edit == "a weight that isn't a number") first["inputWeights"][0][0] = "1";
+    else if (edit == "a layer without a bias") j["layers"][1].erase("stateBias");
+    else if (edit == "a layer that isn't an object") j["layers"][1] = 3;
+    else j["sizes"] = fitted["sizes"].dump();
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::algorithm::check_json(j, LSTM()));
+}
+
+// An LSTM classifier of the labels x, y and z, of an LSTM of as many outputs
+static LSTMClassifierData threeLabelLSTMClassifier()
+{
+    LSTMClassifierData classifier;
+    classifier.lstm = lstmOf({2, 3});
+    classifier.encoder = encoderOf({"x", "y", "z"});
+    return classifier;
+}
+
+TEST_CASE("LSTMClassifier JSON of a fitted classifier loads the same classifier","[LSTM]")
+{
+    json j = throughText(json(threeLabelLSTMClassifier()));
+    REQUIRE(fluid::client::lstmclassifier::check_json(j, LSTMClassifierData()));
+    LSTMClassifierData loaded;
+    j.get_to(loaded);
+    CHECK(loaded.initialized());
+    CHECK(loaded.lstm.trained());
+    CHECK(loaded.encoder.numLabels() == 3);
+    CHECK(json(loaded) == j);
+}
+
+TEST_CASE("LSTMClassifier JSON refuses LSTMs whose outputs aren't its labels","[LSTM]")
+{
+    // decodeOneHot() reads a label for each output
+    const json fitted = throughText(json(threeLabelLSTMClassifier()));
+    auto j = fitted;
+    auto edit = GENERATE(as<std::string>{}, "a label fewer", "no labels",
+                         "an output more", "labels without rows", "a repeated label",
+                         "an LSTM that isn't one", "labels that aren't an object");
+    CAPTURE(edit);
+    if (edit == "a label fewer")
+    {
+        j["labels"]["labels"].erase(2);
+        j["labels"]["rows"] = 2;
+    }
+    else if (edit == "no labels") j["labels"] = json(LabelSetEncoder());
+    else if (edit == "an output more") j["lstm"] = json(lstmOf({2, 4}));
+    else if (edit == "labels without rows") j["labels"].erase("rows");
+    else if (edit == "a repeated label") j["labels"]["labels"][2] = "x";
+    else if (edit == "an LSTM that isn't one") j["lstm"]["layers"].erase(0);
+    else j["labels"] = fitted["labels"]["labels"];
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::client::lstmclassifier::check_json(j, LSTMClassifierData()));
 }
