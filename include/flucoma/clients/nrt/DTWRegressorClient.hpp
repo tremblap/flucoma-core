@@ -274,14 +274,20 @@ private:
     ScopedEigenMap<Eigen::VectorXd> result(mAlgorithm.mappings.dims(), alloc);
     InputRealMatrixView             mappings = mAlgorithm.mappings.getData();
 
-    double totalWeight = 0.0;
-    std::for_each(indices.begin(), indices.begin() + get<kNumNeighbors>(),
-                  [&](index& i) {
-                    double weight = 1.0 / distances[i];
+    FluidTensorView<const std::string, 1> ids = mAlgorithm.series.getIds();
 
-                    totalWeight += weight;
-                    result += asEigen<Eigen::Matrix>(mappings.row(i)) * weight;
-                  });
+    double totalWeight = 0.0;
+    for (auto i = indices.begin(); i != indices.begin() + k; ++i)
+    {
+      // the mapping with the series' id: the mappings are in their own order
+      index row = mAlgorithm.mappings.getIndex(ids(*i));
+      if (row < 0) return Error<RealVector>(PointNotFound);
+
+      double weight = 1.0 / distances[asUnsigned(*i)];
+
+      totalWeight += weight;
+      result += asEigen<Eigen::Matrix>(mappings.row(row)) * weight;
+    }
 
     result.noalias() = result * (1 / totalWeight);
     return RealVector(asFluid(result));

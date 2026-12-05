@@ -243,11 +243,15 @@ private:
 
     rt::unordered_map<std::string, double> labelCount;
     FluidTensorView<const std::string, 2>  labels = mAlgorithm.labels.getData();
+    FluidTensorView<const std::string, 1>  ids = mAlgorithm.series.getIds();
 
-    std::for_each(indices.begin(), indices.begin() + get<kNumNeighbors>(),
-                  [&](index& i) {
-                    return labelCount[labels(i, 0)] += 1.0 / distances[i];
-                  });
+    for (auto i = indices.begin(); i != indices.begin() + k; ++i)
+    {
+      // the label with the series' id: the labels are in their own order
+      index row = mAlgorithm.labels.getIndex(ids(*i));
+      if (row < 0) return Error<string>(EmptyLabel);
+      labelCount[labels(row, 0)] += 1.0 / distances[asUnsigned(*i)];
+    }
 
     auto result = std::max_element(
         labelCount.begin(), labelCount.end(),

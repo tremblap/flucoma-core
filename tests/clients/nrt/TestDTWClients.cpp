@@ -237,3 +237,101 @@ TEST_CASE("DTWRegressorClient predicts nothing before it is fitted","[DTWRegress
     CHECK(t.client.predictSeries(buffer(2, 3), out).message() == fluid::client::NoDataFitted);
     CHECK(t.client.predictSeries(nullptr, out).message() == fluid::client::NoDataFitted);
 }
+
+// A classifier and a regressor whose model can be set as fit() sets it: to a
+// DataSeries and a LabelSet or DataSet, each kept in its own order
+struct SettableClassifier : DTWClassifierClient
+{
+    using DTWClassifierClient::DTWClassifierClient;
+    void set(Series const& series, LabelSet const& labels)
+    {
+        mAlgorithm.series = series;
+        mAlgorithm.labels = labels;
+    }
+};
+
+struct SettableRegressor : DTWRegressorClient
+{
+    using DTWRegressorClient::DTWRegressorClient;
+    void set(Series const& series, DataSet const& mappings)
+    {
+        mAlgorithm.series = series;
+        mAlgorithm.mappings = mappings;
+    }
+};
+
+// The query for series i of threeSeries(): the series itself
+static auto query(std::size_t i)
+{
+    return buffer(2, 3, 100.0f * static_cast<float>(i));
+}
+
+TEST_CASE("DTWClassifierClient gives each series the label with its id","[DTWClassifierClient]")
+{
+    // a, b and c labelled x, y and z, but stored in the order c, b, a, as
+    // fit() keeps a LabelSet whose labels were added in that order
+    const std::vector<std::string> names{"x", "y", "z"};
+    LabelSet labels(1);
+    FluidTensor<std::string, 1> label(1);
+    for (std::size_t i = ids.size(); i-- > 0;)
+    {
+        label(0) = names[i];
+        labels.add(ids[i], label);
+    }
+
+    auto check = [&names](auto& client, std::string const& context) {
+        for (std::size_t i = 0; i < ids.size(); i++)
+        {
+            INFO(ids[i] << context);
+            auto predicted = client.predictSeries(query(i));
+            REQUIRE(predicted.ok());
+            CHECK(predicted.value() == names[i]);
+        }
+    };
+
+    TestClient<SettableClassifier> t;
+    t.client.set(threeSeries(), labels);
+    check(t.client, "");
+
+    // and alike after a round trip through JSON, which sorts both by id
+    TestClient<DTWClassifierClient> reloaded;
+    REQUIRE(reloaded.client.load(t.client.dump().value()).ok());
+    check(reloaded.client, ", reloaded");
+}
+
+TEST_CASE("DTWRegressorClient gives each series the mapping with its id","[DTWRegressorClient]")
+{
+    // a, b and c mapped to {1, 10}, {2, 20} and {3, 30}, but stored in the
+    // order c, b, a, as fit() keeps a DataSet whose points were added in that
+    // order
+    DataSet mappings(2);
+    FluidTensor<double, 1> mapping(2);
+    for (std::size_t i = ids.size(); i-- > 0;)
+    {
+        mapping(0) = static_cast<double>(i + 1);
+        mapping(1) = 10.0 * static_cast<double>(i + 1);
+        mappings.add(ids[i], mapping);
+    }
+
+    auto check = [](auto& client, std::string const& context) {
+        for (std::size_t i = 0; i < ids.size(); i++)
+        {
+            INFO(ids[i] << context);
+            auto out = buffer(1, 1);
+            REQUIRE(client.predictSeries(query(i), out).ok());
+            auto predicted = out->samps(0);
+            REQUIRE(predicted.size() == 2);
+            CHECK_THAT(predicted(0), Catch::Matchers::WithinRel(static_cast<float>(i + 1)));
+            CHECK_THAT(predicted(1), Catch::Matchers::WithinRel(10.0f * static_cast<float>(i + 1)));
+        }
+    };
+
+    TestClient<SettableRegressor> t;
+    t.client.set(threeSeries(), mappings);
+    check(t.client, "");
+
+    // and alike after a round trip through JSON, which sorts both by id
+    TestClient<DTWRegressorClient> reloaded;
+    REQUIRE(reloaded.client.load(t.client.dump().value()).ok());
+    check(reloaded.client, ", reloaded");
+}
