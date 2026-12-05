@@ -1,5 +1,6 @@
 #include <catch2/catch_all.hpp>
 #include <flucoma/algorithms/public/KDTree.hpp>
+#include <flucoma/algorithms/public/UMAP.hpp>
 #include <flucoma/data/FluidDataSet.hpp>
 #include <flucoma/data/FluidJSON.hpp>
 #include <flucoma/data/FluidTensor.hpp>
@@ -11,6 +12,7 @@
 using json = nlohmann::json;
 using fluid::FluidTensor;
 using fluid::algorithm::KDTree;
+using fluid::algorithm::UMAP;
 using DataSet = fluid::FluidDataSet<std::string, double, 1>;
 
 // Points a, b and c of 2 values: {0, 1}, {2, 3} and {4, 5}
@@ -86,4 +88,35 @@ TEST_CASE("KDTree JSON refuses rows and cols that aren't whole numbers","[KDTree
     j[key] = value;
     CAPTURE(j.dump());
     CHECK_FALSE(fluid::algorithm::check_json(j, KDTree()));
+}
+
+// A UMAP of 3 points into 2 dimensions, with a and b as given: its tree holds
+// the points it was fitted to, whose ids are their rows in the embedding
+static UMAP threePointUMAP(double a, double b)
+{
+    DataSet points(2);
+    FluidTensor<double, 1> point(2);
+    fluid::RealMatrix embedding(3, 2);
+    for (fluid::index i = 0; i < 3; i++)
+    {
+        point(0) = static_cast<double>(i);
+        point(1) = static_cast<double>(i * i);
+        points.add(std::to_string(i), point);
+        embedding(i, 0) = 0.5 * static_cast<double>(i);
+        embedding(i, 1) = -0.25 * static_cast<double>(i);
+    }
+    UMAP umap;
+    umap.init(embedding, KDTree(points), 2, a, b);
+    return umap;
+}
+
+TEST_CASE("UMAP JSON keeps a and b","[UMAP]")
+{
+    // they were read as whole numbers: 1.5 and 0.75 came back as 1 and 0
+    json j = throughText(json(threePointUMAP(1.5, 0.75)));
+    REQUIRE(fluid::algorithm::check_json(j, UMAP()));
+    auto loaded = j.get<UMAP>();
+    CHECK(loaded.getA() == 1.5);
+    CHECK(loaded.getB() == 0.75);
+    CHECK(json(loaded) == j);
 }
