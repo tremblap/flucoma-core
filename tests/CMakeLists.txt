@@ -184,3 +184,4 @@ catch_discover_tests(TestDataSampler)
 catch_discover_tests(TestSGD)
 
 add_compile_tests("FluidTensor Compilation Tests" data/compile_tests/TestFluidTensor_Compile.cpp) 
+add_compile_tests("FluidDataSeries Compilation Tests" data/compile_tests/TestFluidDataSeries_Compile.cpp)

@@ -1,3 +1,5 @@
+#define APPROVALS_CATCH2_V3
+#include <ApprovalTests.hpp>
 #include <flucoma/data/FluidTensor.hpp>
 #include <flucoma/data/FluidMeta.hpp>
 #include <flucoma/data/FluidDataSeries.hpp>
@@ -12,6 +14,32 @@
 using DataSeries = fluid::FluidDataSeries<std::string, double, 1>;
 using fluid::FluidTensor;
 using fluid::FluidTensorView;
+
+//use a subdir for approval test results
+auto directoryDisposer =
+    ApprovalTests::Approvals::useApprovalsSubdirectory("approval_tests");
+
+TEST_CASE("FluidDataSeries can be default constructed","[FluidDataSeries]")
+{
+    DataSeries d;
+    CHECK(d.initialized() == false);
+    CHECK(d.size() == 0);
+    CHECK(d.dims() == 0);
+    CHECK(d.getIds().size() == 0);
+    CHECK(d.getData().size() == 0);
+}
+
+TEST_CASE("FluidDataSeries can be resized while empty","[FluidDataSeries]")
+{
+    DataSeries d;
+    CHECK(d.resize(3) == true);
+    CHECK(d.dims() == 3);
+
+    FluidTensor<double, 2> a{{0, 1, 2}};
+    d.addSeries("a", a);
+    CHECK(d.resize(4) == false);
+    CHECK(d.dims() == 3);
+}
 
 TEST_CASE("FluidDataSeries getData returns one view per series, aliasing the stored tensors","[FluidDataSeries]")
 {
@@ -122,6 +150,118 @@ TEST_CASE("FluidDataSeries can be constructed from ids and series","[FluidDataSe
     }
 }
 
+TEST_CASE("FluidDataSeries can have series and frames added","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+    FluidTensor<double, 2> b{{6, 7, 8}};
+    DataSeries d(3);
+
+    SECTION("Series")
+    {
+        CHECK(d.addSeries("a", a) == true);
+        CHECK(d.size() == 1);
+        CHECK(d.initialized() == true);
+        CHECK(d.addSeries("a", b) == false); // ids are unique
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+
+        CHECK(d.addSeries("b", b) == true);
+        CHECK(d.size() == 2);
+        CHECK(d.getIndex("b") == 1);
+        REQUIRE_THAT(d.getIds(),
+                     Catch::Matchers::RangeEquals(std::vector<std::string>{"a", "b"}));
+    }
+
+    SECTION("Frames")
+    {
+        CHECK(d.addFrame("a", a.row(0)) == true); // a new id starts a series
+        CHECK(d.size() == 1);
+        CHECK(d.getNumFrames("a") == 1);
+
+        CHECK(d.addFrame("a", a.row(1)) == true); // an existing id gets a frame appended
+        CHECK(d.size() == 1);
+        CHECK(d.getNumFrames("a") == 2);
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+    }
+}
+
+TEST_CASE("FluidDataSeries can have frames and series retrieved","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+    DataSeries d(3);
+    d.addSeries("a", a);
+
+    SECTION("Series")
+    {
+        FluidTensor<double, 2> out(2, 3);
+        CHECK(d.getSeries("a", out) == true);
+        REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a));
+
+        out.fill(-1);
+        CHECK(d.getSeries("z", out) == false);
+        //output should be unchanged
+        REQUIRE_THAT(out, Catch::Matchers::RangeEquals(std::vector<double>(6, -1)));
+
+        auto missing = d.getSeries("z");
+        CHECK(missing.data() == nullptr);
+        CHECK(missing.size() == 0);
+    }
+
+    SECTION("Frames")
+    {
+        FluidTensor<double, 1> out(3);
+        CHECK(d.getFrame("a", 1, out) == true);
+        REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(1)));
+        CHECK(d.getFrame("a", -2, out) == true); // negative times count from the end
+        REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(0)));
+
+        CHECK(d.getFrame("a", 2, out) == false);
+        CHECK(d.getFrame("a", -3, out) == false);
+        CHECK(d.getFrame("z", 0, out) == false);
+        //output should be unchanged
+        REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(0)));
+
+        REQUIRE_THAT(d.getFrame("a", -1), Catch::Matchers::RangeEquals(a.row(1)));
+        auto missing = d.getFrame("z", 0);
+        CHECK(missing.data() == nullptr);
+        CHECK(missing.size() == 0);
+    }
+}
+
+TEST_CASE("FluidDataSeries can have frames and series updated","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+    FluidTensor<double, 1> frame{9, 9, 9};
+    DataSeries d(3);
+    d.addSeries("a", a);
+
+    SECTION("Frames")
+    {
+        CHECK(d.updateFrame("a", 0, frame) == true);
+        CHECK(d.updateFrame("a", -1, frame) == true); // negative times count from the end
+        REQUIRE_THAT(d.getSeries("a"),
+                     Catch::Matchers::RangeEquals(std::vector<double>(6, 9)));
+
+        CHECK(d.updateFrame("a", 2, frame) == false);
+        CHECK(d.updateFrame("a", -3, frame) == false);
+        CHECK(d.updateFrame("z", 0, frame) == false);
+    }
+
+    SECTION("Series")
+    {
+        FluidTensor<double, 2> longer{{1, 1, 1}, {2, 2, 2}, {3, 3, 3}};
+        CHECK(d.updateSeries("a", longer) == true);
+        CHECK(d.getNumFrames("a") == 3);
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(longer));
+
+        FluidTensor<double, 2> shorter{{7, 7, 7}};
+        CHECK(d.updateSeries("a", shorter) == true);
+        CHECK(d.getNumFrames("a") == 1);
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(shorter));
+
+        CHECK(d.updateSeries("z", shorter) == false);
+    }
+}
+
 TEST_CASE("FluidDataSeries can have frames and series removed","[FluidDataSeries]")
 {
     FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}};
@@ -211,4 +351,35 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON","[FluidDataSeries
     CHECK(dst.getNumFrames("s") == frames);
     REQUIRE_THAT(dst.getSeries("s"), Catch::Matchers::RangeEquals(s));
     REQUIRE_THAT(dst.getSeries("t"), Catch::Matchers::RangeEquals(t));
+}
+
+TEST_CASE("FluidDataSeries prints consistent summaries for approval","[FluidDataSeries]")
+{
+    using namespace ApprovalTests;
+
+    SECTION("small")
+    {
+        FluidTensor<double, 2> zero{{0, 1, 2}, {3, 4, 5}};
+        FluidTensor<double, 2> one{{6, 7, 8}};
+        DataSeries d(3);
+        d.addSeries("zero", zero);
+        d.addSeries("one", one);
+
+        Approvals::verify(d.print());
+    }
+
+    SECTION("bigger")
+    {
+        // more series, frames and columns than print() shows, to cover all
+        // three ways it shortens its output
+        DataSeries d(10);
+        for (int i = 0; i < 10; i++)
+        {
+            FluidTensor<double, 2> series(10, 10);
+            std::iota(series.begin(), series.end(), i * 100);
+            d.addSeries(std::to_string(i), series);
+        }
+
+        Approvals::verify(d.print());
+    }
 }
