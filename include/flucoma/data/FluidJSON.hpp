@@ -145,7 +145,9 @@ void to_json(nlohmann::json &j, const FluidDataSeries<std::string, T, 1> &ds) {
   std::stringstream timestring;
   for (index r = 0; r < ds.size(); r++) {
     auto series = data[r];
-    index stringlen = std::ceil(std::log10(series.rows() - 1));
+    // pad every frame key to the width of the last one, so that the keys sort
+    // in time order (nlohmann::json keeps object keys in lexicographic order)
+    index stringlen = asSigned(std::to_string(series.rows() - 1).size());
     for (index s = 0; s < series.rows(); s++) {
       timestring.str("");
       timestring.clear();

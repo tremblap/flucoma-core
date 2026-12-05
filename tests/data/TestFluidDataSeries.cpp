@@ -1,8 +1,10 @@
 #include <flucoma/data/FluidTensor.hpp>
 #include <flucoma/data/FluidMeta.hpp>
 #include <flucoma/data/FluidDataSeries.hpp>
+#include <flucoma/data/FluidJSON.hpp>
 #include <catch2/catch_all.hpp>
 
+#include <numeric>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -182,4 +184,31 @@ TEST_CASE("FluidDataSeries can have frames and series removed","[FluidDataSeries
         CHECK(d.getIds().size() == 0);
         CHECK(d.getData().size() == 0);
     }
+}
+
+TEST_CASE("FluidDataSeries survives a round trip through JSON","[FluidDataSeries]")
+{
+    // lengths either side of the points where frame keys gain a digit
+    auto frames = GENERATE(1, 2, 10, 11, 101);
+    CAPTURE(frames);
+
+    FluidTensor<double, 2> s(frames, 2);
+    std::iota(s.begin(), s.end(), 0); // every frame differs, so order matters
+    FluidTensor<double, 2> t{{-1, -2}};
+
+    DataSeries src(2);
+    src.addSeries("s", s);
+    src.addSeries("t", t);
+
+    nlohmann::json j = src;
+    CHECK(fluid::check_json(j, src));
+    CHECK_FALSE(fluid::check_json(nlohmann::json{{"cols", 2}}, src));
+
+    DataSeries dst;
+    j.get_to(dst);
+    CHECK(dst.size() == 2);
+    CHECK(dst.dims() == 2);
+    CHECK(dst.getNumFrames("s") == frames);
+    REQUIRE_THAT(dst.getSeries("s"), Catch::Matchers::RangeEquals(s));
+    REQUIRE_THAT(dst.getSeries("t"), Catch::Matchers::RangeEquals(t));
 }
