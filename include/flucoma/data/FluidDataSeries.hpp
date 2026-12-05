@@ -88,6 +88,7 @@ public:
                  FluidTensorView<const dataType, N + 1> series)
   {
     if (series.rows() == 0) return false; // every series has frames
+    assert(sameExtents(mDim, series.row(0).descriptor()));
 
     auto result = mIndex.insert({id, mData.size()});
     if (!result.second) return false;
@@ -176,6 +177,7 @@ public:
       return false;
     else
     {
+      assert(sameExtents(mDim, series.row(0).descriptor()));
       mData[pos->second].resizeDim(0,
                                    series.rows() - mData[pos->second].rows());
       mData[pos->second] <<= series;
@@ -354,6 +356,9 @@ private:
     assert(std::all_of(mData.begin(), mData.end(),
                        [](auto const& series) { return series.rows() > 0; }));
     if (!mData.empty()) mDim = mData[0].cols();
+    assert(std::all_of(mData.begin(), mData.end(), [this](auto const& series) {
+      return sameExtents(mDim, series.row(0).descriptor());
+    }));
     for (index i = 0; i < mIds.size(); i++) mIndex.insert({mIds[i], i});
   }
 

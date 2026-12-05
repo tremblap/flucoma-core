@@ -186,7 +186,9 @@ public:
     BufferAdaptor::ReadAccess buf(data.get());
     if (!buf.exists()) return Error(InvalidBuffer);
     if (buf.numFrames() == 0) return Error(EmptyBuffer);
-    if (buf.numChans() < mAlgorithm.dims()) return Error(WrongPointSize);
+    // (with no series, there is none to update, whatever the width)
+    if (mAlgorithm.size() > 0 && buf.numChans() != mAlgorithm.dims())
+      return Error(WrongPointSize);
 
     RealMatrix series(buf.numFrames(), buf.numChans());
     series <<= buf.allFrames().transpose();
@@ -221,7 +223,9 @@ public:
       BufferAdaptor::ReadAccess buf(data.get());
       if (!buf.exists()) return Error(InvalidBuffer);
       if (buf.numFrames() == 0) return Error(EmptyBuffer);
-      if (buf.numChans() < mAlgorithm.dims()) return Error(WrongPointSize);
+      // (with no series, any width will do: addSeries starts afresh)
+      if (mAlgorithm.size() > 0 && buf.numChans() != mAlgorithm.dims())
+        return Error(WrongPointSize);
 
       RealMatrix series(buf.numFrames(), buf.numChans());
       series <<= buf.allFrames().transpose();

@@ -36,6 +36,30 @@ TEST_CASE("FluidDataSeries constructed with a series that has no frames","[Fluid
   DataSeries d(ids, series);
 }
 
+TEST_CASE("FluidDataSeries constructed from series of different widths","[FluidDataSeries]"){
+  FluidTensor<std::string, 1> ids{"a", "b"};
+  FluidTensor<double, 2> a{{0, 1, 2}};
+  FluidTensor<double, 2> b{{0, 1}};
+  fluid::rt::vector<FluidTensorView<const double, 2>> series;
+  series.emplace_back(a);
+  series.emplace_back(b);
+  DataSeries d(ids, series);
+}
+
+TEST_CASE("FluidDataSeries addSeries with a series of the wrong width","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 2> a{{0, 1}};
+  d.addSeries("a", a);
+}
+
+TEST_CASE("FluidDataSeries updateSeries with a series of the wrong width","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 2> a{{0, 1, 2}};
+  FluidTensor<double, 2> narrower{{0, 1}};
+  d.addSeries("a", a);
+  d.updateSeries("a", narrower);
+}
+
 TEST_CASE("FluidDataSeries getFrame with a time past the end","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
