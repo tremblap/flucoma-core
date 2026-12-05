@@ -6,8 +6,11 @@
 #include <flucoma/data/FluidJSON.hpp>
 #include <catch2/catch_all.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <iomanip>
 #include <numeric>
+#include <random>
 #include <sstream>
 #include <string>
 #include <type_traits>
@@ -422,5 +425,206 @@ TEST_CASE("FluidDataSeries prints consistent summaries for approval","[FluidData
         }
 
         Approvals::verify(d.print());
+    }
+}
+
+TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[FluidDataSeries]")
+{
+    // Makes the same random edits to a FluidDataSeries and to a model of it
+    // (the ids in the order they were added, and each one's frames), checks
+    // that they agree after every edit, and that the series survives a round
+    // trip through JSON every 100 edits. Ids come from a small pool, so edits
+    // often find an existing series; times go one past either end; and every
+    // frame holds different values, so a misplaced frame shows. To repeat a
+    // failing run, pass the seed it printed to --rng-seed.
+    using Frame = std::vector<double>;
+    constexpr fluid::index cols = 2;
+    const std::vector<std::string> pool{"a", "b", "c", "d", "e", "f"};
+
+    std::mt19937 rng(Catch::getSeed());
+    auto uniform = [&rng](fluid::index lo, fluid::index hi) {
+        return std::uniform_int_distribution<fluid::index>(lo, hi)(rng);
+    };
+
+    double next = 0;
+    auto newFrame = [&next] {
+        Frame frame(fluid::asUnsigned(cols));
+        for (auto& x : frame) x = next++;
+        return frame;
+    };
+    auto newSeries = [&] {
+        std::vector<Frame> frames(fluid::asUnsigned(uniform(1, 12)));
+        for (auto& frame : frames) frame = newFrame();
+        return frames;
+    };
+    auto tensor = [](std::vector<Frame> const& frames) {
+        FluidTensor<double, 2> result(fluid::asSigned(frames.size()), cols);
+        for (fluid::index f = 0; f < result.rows(); f++)
+        {
+            auto row = result.row(f);
+            auto const& frame = frames[fluid::asUnsigned(f)];
+            std::copy(frame.begin(), frame.end(), row.begin());
+        }
+        return result;
+    };
+    auto flat = [](std::vector<Frame> const& frames) {
+        Frame values;
+        for (auto const& frame : frames)
+            values.insert(values.end(), frame.begin(), frame.end());
+        return values;
+    };
+
+    DataSeries d(cols);
+    std::vector<std::string> ids;           // the model: the ids, in the order
+    std::vector<std::vector<Frame>> series; // they were added, and their frames
+
+    const char* edits[] = {"addFrame",     "addSeries",   "updateFrame",
+                           "updateSeries", "removeFrame", "removeSeries",
+                           "getFrame"};
+
+    for (int step = 0; step < 1000; step++)
+    {
+        auto const& id =
+            pool[fluid::asUnsigned(uniform(0, fluid::asSigned(pool.size()) - 1))];
+        auto i = static_cast<std::size_t>(
+            std::find(ids.begin(), ids.end(), id) - ids.begin());
+        bool exists = i < ids.size();
+        fluid::index frames = exists ? fluid::asSigned(series[i].size()) : 0;
+        fluid::index time = uniform(-frames - 1, frames); // one past either end
+        // the frame that time picks (counting from the end if it's negative)
+        fluid::index t = time < -frames || time >= frames ? -1
+                         : time < 0                        ? time + frames
+                                                           : time;
+        auto edit = uniform(0, 6);
+        INFO("edit " << step << ": " << edits[edit] << " of " << id << " ("
+                     << frames << " frames) at time " << time);
+
+        switch (edit)
+        {
+        case 0: {
+            auto frame = newFrame();
+            auto in = tensor({frame});
+            REQUIRE(d.addFrame(id, in.row(0)));
+            if (exists) series[i].push_back(frame);
+            else
+            {
+                ids.push_back(id);
+                series.push_back({frame});
+            }
+            break;
+        }
+        case 1: {
+            auto added = newSeries();
+            auto in = tensor(added);
+            REQUIRE(d.addSeries(id, in) == !exists);
+            if (!exists)
+            {
+                ids.push_back(id);
+                series.push_back(added);
+            }
+            break;
+        }
+        case 2: {
+            auto frame = newFrame();
+            auto in = tensor({frame});
+            REQUIRE(d.updateFrame(id, time, in.row(0)) == (t >= 0));
+            if (t >= 0) series[i][fluid::asUnsigned(t)] = frame;
+            break;
+        }
+        case 3: {
+            auto updated = newSeries();
+            auto in = tensor(updated);
+            REQUIRE(d.updateSeries(id, in) == exists);
+            if (exists) series[i] = updated;
+            break;
+        }
+        case 4: {
+            REQUIRE(d.removeFrame(id, time) == (t >= 0));
+            if (t >= 0)
+            {
+                series[i].erase(series[i].begin() + t);
+                if (series[i].empty()) // its last frame: the series goes too
+                {
+                    ids.erase(ids.begin() + fluid::asSigned(i));
+                    series.erase(series.begin() + fluid::asSigned(i));
+                }
+            }
+            break;
+        }
+        case 5: {
+            REQUIRE(d.removeSeries(id) == exists);
+            if (exists)
+            {
+                ids.erase(ids.begin() + fluid::asSigned(i));
+                series.erase(series.begin() + fluid::asSigned(i));
+            }
+            break;
+        }
+        default: {
+            FluidTensor<double, 1> out(cols);
+            out.fill(-1);
+            REQUIRE(d.getFrame(id, time, out) == (t >= 0));
+            REQUIRE_THAT(out, Catch::Matchers::RangeEquals(
+                                  t >= 0 ? series[i][fluid::asUnsigned(t)]
+                                         : Frame(fluid::asUnsigned(cols), -1)));
+            if (t >= 0)
+                REQUIRE_THAT(d.getFrame(id, time),
+                             Catch::Matchers::RangeEquals(
+                                 series[i][fluid::asUnsigned(t)]));
+        }
+        }
+
+        // the series holds what the model does, in the same order
+        std::vector<std::string> heldIds;
+        std::vector<std::vector<Frame>> heldSeries;
+        for (auto const& heldId : d.getIds())
+        {
+            heldIds.push_back(heldId);
+            auto held = d.getSeries(heldId);
+            std::vector<Frame> heldFrames;
+            for (fluid::index f = 0; f < held.rows(); f++)
+            {
+                auto row = held.row(f);
+                heldFrames.emplace_back(row.begin(), row.end());
+            }
+            heldSeries.push_back(heldFrames);
+        }
+        REQUIRE(heldIds == ids);
+        REQUIRE(heldSeries == series);
+
+        // its index agrees, for every id it holds or doesn't
+        std::vector<fluid::index> heldIndices, heldCounts, indices, counts;
+        for (auto const& poolId : pool)
+        {
+            auto at = std::find(ids.begin(), ids.end(), poolId);
+            bool held = at != ids.end();
+            heldIndices.push_back(d.getIndex(poolId));
+            heldCounts.push_back(d.getNumFrames(poolId));
+            indices.push_back(held ? at - ids.begin() : -1);
+            counts.push_back(
+                held ? fluid::asSigned(
+                           series[static_cast<std::size_t>(at - ids.begin())].size())
+                     : -1);
+        }
+        REQUIRE(heldIndices == indices);
+        REQUIRE(heldCounts == counts);
+
+        // and getData() gives a view of each series, in the same order
+        std::vector<const double*> viewed, stored;
+        for (auto const& view : d.getData()) viewed.push_back(view.data());
+        for (auto const& heldId : ids) stored.push_back(d.getSeries(heldId).data());
+        REQUIRE(viewed == stored);
+
+        // (an empty series' JSON has no "data", which check_json rejects)
+        if (step % 100 == 99 && !ids.empty())
+        {
+            nlohmann::json j = d;
+            REQUIRE(fluid::check_json(j, d));
+            auto loaded = j.get<DataSeries>();
+            REQUIRE(loaded.size() == d.size());
+            for (std::size_t k = 0; k < ids.size(); k++)
+                REQUIRE_THAT(loaded.getSeries(ids[k]),
+                             Catch::Matchers::RangeEquals(flat(series[k])));
+        }
     }
 }
