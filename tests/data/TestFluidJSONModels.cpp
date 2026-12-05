@@ -688,6 +688,77 @@ static UMAP threePointUMAP(double a, double b)
     return umap;
 }
 
+// A tree of the given ids, for points {0, 0}, {1, 1}, {2, 4}...
+static KDTree treeOf(const std::vector<std::string>& ids)
+{
+    DataSet points(2);
+    FluidTensor<double, 1> point(2);
+    for (std::size_t i = 0; i < ids.size(); i++)
+    {
+        point(0) = static_cast<double>(i);
+        point(1) = static_cast<double>(i * i);
+        points.add(ids[i], point);
+    }
+    return KDTree(points);
+}
+
+TEST_CASE("UMAP JSON of an unfitted or cleared UMAP loads as an unfitted UMAP","[UMAP]")
+{
+    // it writes "embedding" as null, which the check refused
+    UMAP cleared = threePointUMAP(1.5, 0.75);
+    cleared.clear();
+    auto j = throughText(GENERATE_COPY(json(UMAP()), json(cleared)));
+    CAPTURE(j.dump());
+    REQUIRE(fluid::algorithm::check_json(j, UMAP()));
+    auto umap = threePointUMAP(1.5, 0.75);
+    j.get_to(umap); // from_json may be given a fitted UMAP
+    CHECK_FALSE(umap.initialized());
+    CHECK(umap.size() == 0);
+    CHECK(umap.inputDims() == 0);
+}
+
+TEST_CASE("UMAP JSON refuses embeddings trees and neighbours that don't match","[UMAP]")
+{
+    // its transforms read the k nearest of the tree's points, and read their
+    // ids with stoi() to find their rows in the embedding: from_json threw for
+    // a missing tree
+    const json fitted = throughText(json(threePointUMAP(1.5, 0.75)));
+    REQUIRE(fitted["rows"] == 3);
+    REQUIRE(fitted["k"] == 2);
+    auto j = fitted;
+    auto renameId = [&j](const std::string& from, const std::string& to) {
+        for (auto& id : j["tree"]["ids"])
+            if (id == from) id = to;
+    };
+    auto edit = GENERATE(as<std::string>{}, "no tree", "a tree that isn't one",
+                         "a tree of a point fewer", "ids that aren't rows",
+                         "an id past the last row", "an id with a leading zero",
+                         "a row fewer", "a short row", "no dimensions", "k of 0",
+                         "k past the points", "k that isn't whole",
+                         "no rows of embedding", "a that isn't a number");
+    CAPTURE(edit);
+    if (edit == "no tree") j.erase("tree");
+    else if (edit == "a tree that isn't one") j["tree"]["tree"][0][1] = 7;
+    else if (edit == "a tree of a point fewer") j["tree"] = json(treeOf({"0", "1"}));
+    else if (edit == "ids that aren't rows") j["tree"] = json(treeOf({"a", "b", "c"}));
+    else if (edit == "an id past the last row") renameId("2", "3");
+    else if (edit == "an id with a leading zero") renameId("2", "02");
+    else if (edit == "a row fewer") j["embedding"].erase(2);
+    else if (edit == "a short row") j["embedding"][1].erase(1);
+    else if (edit == "no dimensions")
+    {
+        for (auto& row : j["embedding"]) row = json::array();
+        j["cols"] = 0;
+    }
+    else if (edit == "k of 0") j["k"] = 0;
+    else if (edit == "k past the points") j["k"] = 4;
+    else if (edit == "k that isn't whole") j["k"] = 1.5;
+    else if (edit == "no rows of embedding") j["rows"] = 0;
+    else j["a"] = "1.5";
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::algorithm::check_json(j, UMAP()));
+}
+
 TEST_CASE("UMAP JSON keeps a and b","[UMAP]")
 {
     // they were read as whole numbers: 1.5 and 0.75 came back as 1 and 0

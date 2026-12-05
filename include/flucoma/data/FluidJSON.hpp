@@ -24,7 +24,9 @@
 #include <initializer_list>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <string>
 #include <type_traits>
+#include <vector>
 
 namespace fluid {
 
@@ -895,16 +897,54 @@ inline void to_json(nlohmann::json &j, const UMAP &umap) {
   j["k"] = umap.getK();
 }
 
+// Whether each of the ids of a tree, as its check allows them, is that of a
+// row of n, from "0" to n - 1, written as std::to_string() writes it
+inline bool areRowIdsJSON(const nlohmann::json &ids, index n) {
+  const std::string last = std::to_string(n - 1);
+  return std::all_of(ids.begin(), ids.end(), [&last](const nlohmann::json &id) {
+    if (!id.is_string()) return false;
+    const std::string &s = id.get_ref<const std::string &>();
+    return !s.empty() && (s.size() == 1 || s[0] != '0') &&
+           std::all_of(s.begin(), s.end(),
+                       [](char c) { return c >= '0' && c <= '9'; }) &&
+           (s.size() < last.size() || (s.size() == last.size() && s <= last));
+  });
+}
+
+// A UMAP's JSON, as to_json writes it: the "embedding" of "rows" points in
+// "cols" dimensions, the "tree" of the points it was fitted to, whose ids are
+// their rows in the embedding, as its transforms read them with stoi() to find
+// those, the "k" neighbours they find in it, at least 1 and at most "rows", and
+// "a" and "b". An unfitted UMAP, as clear() leaves one too, writes "rows" as 0,
+// "embedding" as null and a tree of no points: it loads as an unfitted UMAP.
 inline bool check_json(const nlohmann::json &j, const UMAP &) {
-  return fluid::check_json(j,
-    {"rows", "cols", "embedding", "a", "b", "k"},
-    {JSONTypes::NUMBER, JSONTypes::NUMBER,JSONTypes::ARRAY,
-      JSONTypes::NUMBER, JSONTypes::NUMBER, JSONTypes::NUMBER}
-  );
+  using fluid::impl::isEmptyJSON, fluid::impl::isIndexJSON,
+      fluid::impl::isMatrixJSON;
+  if (!j.contains("rows") || !j.contains("cols") || !j.contains("embedding") ||
+      !j.contains("tree") || !j.contains("a") || !j.contains("b") ||
+      !j.contains("k") || !isIndexJSON(j.at("rows")) ||
+      !isIndexJSON(j.at("cols")) || !isIndexJSON(j.at("k")) ||
+      !j.at("a").is_number() || !j.at("b").is_number())
+    return false;
+  const nlohmann::json &tree = j.at("tree");
+  index rows = j.at("rows").get<index>();
+  if (!check_json(tree, KDTree()) || tree.at("rows").get<index>() != rows)
+    return false;
+  if (rows == 0) return isEmptyJSON(j.at("embedding"));
+  index cols = j.at("cols").get<index>();
+  index k = j.at("k").get<index>();
+  return cols >= 1 && k >= 1 && k <= rows &&
+         isMatrixJSON<double>(j.at("embedding"), rows, cols) &&
+         areRowIdsJSON(tree.at("ids"), rows);
 }
 
 inline void from_json(const nlohmann::json &j, UMAP &umap) {
   index rows = j.at("rows").get<index>();
+  if (rows == 0) // an unfitted UMAP, see check_json()
+  {
+    umap = UMAP();
+    return;
+  }
   index cols = j.at("cols").get<index>();
   RealMatrix embedding(rows, cols);
   j.at("embedding").get_to(embedding);
