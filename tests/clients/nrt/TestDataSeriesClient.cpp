@@ -1,46 +1,12 @@
 #include <catch2/catch_all.hpp>
-#include <flucoma/clients/common/MemoryBufferAdaptor.hpp>
 #include <flucoma/clients/nrt/DataSeriesClient.hpp>
+#include <ClientTestUtils.hpp>
 
-#include <memory>
-#include <numeric>
 #include <string>
 #include <vector>
 
-using fluid::client::MemoryBufferAdaptor;
 using fluid::client::dataseries::DataSeriesClient;
-
-// A DataSeriesClient, with the parameters it keeps a reference to
-struct TestClient
-{
-    fluid::client::ParameterSet<DataSeriesClient::ParamDescType> params{
-        DataSeriesClient::getParameterDescriptors(),
-        fluid::FluidDefaultAllocator()};
-    fluid::client::FluidContext context;
-    DataSeriesClient            client{params, context};
-};
-
-// A buffer of chans channels and frames frames, holding first, first + 1...
-// frame by frame
-static std::shared_ptr<MemoryBufferAdaptor>
-buffer(fluid::index chans, fluid::index frames, float first = 0)
-{
-    auto result = std::make_shared<MemoryBufferAdaptor>(chans, frames, 44100.0);
-    auto samples = result->allFrames(); // a row per channel
-    for (fluid::index f = 0; f < frames; f++)
-        for (fluid::index c = 0; c < chans; c++)
-            samples(c, f) = first + static_cast<float>(f * chans + c);
-    return result;
-}
-
-// The values of such a buffer, frame by frame, as a series holds them
-static std::vector<double> values(fluid::index chans, fluid::index frames,
-                                  double first = 0)
-{
-    std::vector<double> result(fluid::asUnsigned(chans * frames));
-    std::iota(result.begin(), result.end(), first);
-    return result;
-}
+using namespace fluid::testing;
 
 // The values of a stored series, frame by frame
 static std::vector<double> stored(DataSeriesClient const& c, std::string id)
@@ -51,7 +17,7 @@ static std::vector<double> stored(DataSeriesClient const& c, std::string id)
 
 TEST_CASE("DataSeriesClient updates and sets series","[DataSeriesClient]")
 {
-    TestClient t;
+    TestClient<DataSeriesClient> t;
     auto& c = t.client;
 
     // with no series, there is none to update, and setting one adds it
@@ -70,7 +36,7 @@ TEST_CASE("DataSeriesClient updates and sets series","[DataSeriesClient]")
 
 TEST_CASE("DataSeriesClient refuses series of the wrong width in updateSeries and setSeries","[DataSeriesClient]")
 {
-    TestClient t;
+    TestClient<DataSeriesClient> t;
     auto& c = t.client;
     REQUIRE(c.addSeries("a", buffer(2, 3)).ok());
 
@@ -85,7 +51,7 @@ TEST_CASE("DataSeriesClient refuses series of the wrong width in updateSeries an
 
 TEST_CASE("DataSeriesClient updates and sets frames from buffers at least a frame long","[DataSeriesClient]")
 {
-    TestClient t;
+    TestClient<DataSeriesClient> t;
     auto& c = t.client;
     REQUIRE(c.addSeries("a", buffer(2, 3)).ok());
 
@@ -99,4 +65,26 @@ TEST_CASE("DataSeriesClient updates and sets frames from buffers at least a fram
     CHECK(c.updateFrame("a", 0, buffer(1, 1, 400)).message() == fluid::client::WrongPointSize);
     CHECK(c.setFrame("a", 0, buffer(1, 1, 400)).message() == fluid::client::WrongPointSize);
     CHECK(stored(c, "a") == updated);
+}
+
+TEST_CASE("DataSeriesClient refuses query buffers it can't use in kNearest and kNearestDist","[DataSeriesClient]")
+{
+    TestClient<DataSeriesClient> t;
+    auto& c = t.client;
+    REQUIRE(c.addSeries("a", buffer(2, 3)).ok());
+    REQUIRE(c.addSeries("b", buffer(2, 3, 100)).ok());
+
+    for (auto& [query, error] : unusableSeriesQueries(2))
+    {
+        INFO("expecting " << error);
+        CHECK(c.kNearest(query, 1).message() == error);
+        CHECK(c.kNearestDist(query, 1).message() == error);
+    }
+
+    auto nearest = c.kNearest(buffer(2, 3, 100), 1);
+    REQUIRE(nearest.ok());
+    CHECK(nearest.value()(0) == "b");
+    auto distance = c.kNearestDist(buffer(2, 3, 100), 1);
+    REQUIRE(distance.ok());
+    CHECK(distance.value()(0) == 0);
 }

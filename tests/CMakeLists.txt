@@ -109,6 +109,7 @@ add_test_executable(TestFluidSource clients/common/TestFluidSource.cpp)
 add_test_executable(TestFluidSink clients/common/TestFluidSink.cpp)
 add_test_executable(TestBufferedProcess clients/common/TestBufferedProcess.cpp)
 add_test_executable(TestDataSeriesClient clients/nrt/TestDataSeriesClient.cpp)
+add_test_executable(TestDTWClients clients/nrt/TestDTWClients.cpp)
 
 add_test_executable(TestNoveltySeg 
   algorithms/public/TestNoveltySegmentation.cpp
@@ -170,6 +171,7 @@ catch_discover_tests(TestFluidSource WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestFluidSink WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestBufferedProcess WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestDataSeriesClient WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+catch_discover_tests(TestDTWClients WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 catch_discover_tests(TestMLP WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestKMeans WORKING_DIRECTORY ${CMAKE_BINARY_DIR})

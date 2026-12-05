@@ -10,6 +10,7 @@ under the European Union’s Horizon 2020 research and innovation programme
 
 #pragma once
 
+#include "ClientInputChecks.hpp"
 #include "DataSeriesClient.hpp"
 #include "DataSetClient.hpp"
 #include "LabelSetClient.hpp"
@@ -144,12 +145,14 @@ public:
 
   MessageResult<string> predictSeries(InputBufferPtr data) const
   {
+    if (mAlgorithm.size() == 0) return Error<string>(NoDataFitted);
+
+    InSeriesBufferCheck bufCheck(mAlgorithm.dims());
+    if (!bufCheck.checkInputs(data.get()))
+      return Error<string>(bufCheck.error());
+
     BufferAdaptor::ReadAccess buf = data.get();
     RealMatrix                series(buf.numFrames(), buf.numChans());
-
-    if (buf.numChans() < mAlgorithm.dims())
-      return Error<string>(WrongPointSize);
-
     series <<= buf.allFrames().transpose();
 
     return kNearestModeLabel(series);
@@ -210,7 +213,7 @@ private:
 
     rt::vector<InputRealMatrixView> ds = mAlgorithm.series.getData();
 
-    if (series.cols() < mAlgorithm.dims()) return Error<string>(WrongPointSize);
+    if (series.cols() != mAlgorithm.dims()) return Error<string>(WrongPointSize);
 
     rt::vector<index>  indices(asUnsigned(mAlgorithm.size()));
     rt::vector<double> distances(asUnsigned(mAlgorithm.size()));

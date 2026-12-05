@@ -9,6 +9,7 @@ under the European Union’s Horizon 2020 research and innovation programme
 */
 
 #pragma once
+#include "ClientInputChecks.hpp"
 #include "DataClient.hpp"
 #include "DataSetClient.hpp"
 #include "LabelSetClient.hpp"
@@ -301,10 +302,11 @@ public:
       return Error<FluidTensor<rt::string, 1>>(LargeK);
     if (nNeighbours <= 0) return Error<FluidTensor<rt::string, 1>>(SmallK);
 
+    InSeriesBufferCheck bufCheck(mAlgorithm.dims());
+    if (!bufCheck.checkInputs(data.get()))
+      return Error<FluidTensor<rt::string, 1>>(bufCheck.error());
+
     BufferAdaptor::ReadAccess buf(data.get());
-    if (!buf.exists()) return Error<FluidTensor<rt::string, 1>>(InvalidBuffer);
-    if (buf.numChans() < mAlgorithm.dims())
-      return Error<FluidTensor<rt::string, 1>>(WrongPointSize);
 
     FluidTensor<const double, 2> series(buf.allFrames().transpose());
 
@@ -345,10 +347,11 @@ public:
       return Error<FluidTensor<double, 1>>(LargeK);
     if (nNeighbours <= 0) return Error<FluidTensor<double, 1>>(SmallK);
 
+    InSeriesBufferCheck bufCheck(mAlgorithm.dims());
+    if (!bufCheck.checkInputs(data.get()))
+      return Error<FluidTensor<double, 1>>(bufCheck.error());
+
     BufferAdaptor::ReadAccess buf(data.get());
-    if (!buf.exists()) return Error<FluidTensor<double, 1>>(InvalidBuffer);
-    if (buf.numChans() < mAlgorithm.dims())
-      return Error<FluidTensor<double, 1>>(WrongPointSize);
 
     FluidTensor<const double, 2> series(buf.allFrames().transpose());
 

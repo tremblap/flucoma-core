@@ -79,5 +79,41 @@ public:
   }
 };
 
+// A buffer holding a series to query: a frame per buffer frame, of a value per
+// channel, so there must be frames, of the series' frames' size
+class InSeriesBufferCheck : public ClientInputCheck
+{
+public:
+  InSeriesBufferCheck(index frameSize) : mFrameSize(frameSize) {}
+  bool checkInputs(const BufferAdaptor* inputPtr)
+  {
+    if (!inputPtr)
+    {
+      mErrorMessage = NoBuffer;
+      return false;
+    }
+    BufferAdaptor::ReadAccess buf(inputPtr);
+    if (!buf.exists() || !buf.valid())
+    {
+      mErrorMessage = InvalidBuffer;
+      return false;
+    }
+    if (buf.numFrames() == 0)
+    {
+      mErrorMessage = EmptyBuffer;
+      return false;
+    }
+    if (buf.numChans() != mFrameSize)
+    {
+      mErrorMessage = WrongPointSize;
+      return false;
+    }
+    return true;
+  }
+
+protected:
+  index mFrameSize;
+};
+
 } // namespace client
 } // namespace fluid

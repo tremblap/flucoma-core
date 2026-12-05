@@ -10,6 +10,7 @@ under the European Union’s Horizon 2020 research and innovation programme
 
 #pragma once
 
+#include "ClientInputChecks.hpp"
 #include "DataSeriesClient.hpp"
 #include "DataSetClient.hpp"
 #include "NRTClient.hpp"
@@ -148,16 +149,16 @@ public:
 
   MessageResult<void> predictSeries(InputBufferPtr in, BufferPtr out) const
   {
-    if (!in || !out) return Error(NoBuffer);
+    if (mAlgorithm.size() == 0) return Error(NoDataFitted);
+
+    InSeriesBufferCheck inCheck(mAlgorithm.series.dims());
+    if (!inCheck.checkInputs(in.get())) return Error(inCheck.error());
+    if (!out) return Error(NoBuffer);
 
     BufferAdaptor::ReadAccess inBuf = in.get();
     BufferAdaptor::Access     outBuf = out.get();
 
-    if (!inBuf.exists()) return Error(InvalidBuffer);
     if (!outBuf.exists()) return Error(InvalidBuffer);
-
-    if (inBuf.numChans() < mAlgorithm.series.dims())
-      return Error(WrongPointSize);
 
     Result resizeResult =
         outBuf.resize(mAlgorithm.mappings.dims(), 1, inBuf.sampleRate());
@@ -242,7 +243,7 @@ private:
 
     rt::vector<InputRealMatrixView> ds = mAlgorithm.series.getData();
 
-    if (series.cols() < mAlgorithm.series.dims())
+    if (series.cols() != mAlgorithm.series.dims())
       return Error<RealVector>(WrongPointSize);
 
     rt::vector<index>  indices(asUnsigned(mAlgorithm.size()));
