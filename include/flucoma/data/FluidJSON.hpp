@@ -112,6 +112,8 @@ void to_json(nlohmann::json &j, const FluidDataSet<std::string, T, 1> &ds) {
   auto ids = ds.getIds();
   auto data = ds.getData();
   j["cols"] = ds.pointSize();
+  j["data"] = nlohmann::json::object(); // even with no points, as check_json
+                                        // and from_json need it
   for (index r = 0; r < ds.size(); r++) {
     j["data"][ids[r]] = data.row(r);
   }
