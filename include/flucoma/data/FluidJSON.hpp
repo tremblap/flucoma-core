@@ -166,6 +166,17 @@ bool check_json(const nlohmann::json &j,
   return impl::checkDataJSON(j);
 }
 
+// A LabelSet holds a label per id, as LabelSetClient reads and writes them:
+// its "cols" is 1, or 0 when it has no labels, as an unused LabelSetClient
+// writes it (its addLabel() then makes it 1)
+inline bool check_json(const nlohmann::json &j,
+                       const FluidDataSet<std::string, std::string, 1> &labels) {
+  if (!check_json<std::string>(j, labels)) return false;
+  index cols = j.at("cols").get<index>();
+  bool  noLabels = !j.contains("data") || j.at("data").empty();
+  return cols == 1 || (cols == 0 && noLabels);
+}
+
 template <typename T>
 void from_json(const nlohmann::json &j, FluidDataSet<std::string, T, 1> &ds) {
   index pointSize = j.at("cols").get<index>();

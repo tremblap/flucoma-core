@@ -16,6 +16,7 @@
 #include <random>
 
 using DataSet = fluid::FluidDataSet<std::string, int, 1>; 
+using LabelSet = fluid::FluidDataSet<std::string, std::string, 1>;
 using fluid::FluidTensor; 
 using fluid::FluidTensorView; 
 using fluid::Slice; 
@@ -241,6 +242,32 @@ TEST_CASE("FluidDataSet loads JSON whose \"cols\" is a whole number from 0 to 16
     auto d = j.get<DataSet>();
     CHECK(d.size() == 0);
     CHECK(d.dims() == cols.get<fluid::index>());
+}
+
+TEST_CASE("LabelSets refuse JSON whose \"cols\" isn't 1 (or 0 with no labels)","[FluidDataSet]")
+{
+    // LabelSetClient reads and writes a single label per id
+    using json = nlohmann::json;
+    auto j = GENERATE(json::parse(R"({"cols":2,"data":{"a":["x","y"]}})"),
+                      json::parse(R"({"cols":0,"data":{"a":[]}})"),
+                      json::parse(R"({"cols":3})"));
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, LabelSet()));
+}
+
+TEST_CASE("LabelSets load JSON whose \"cols\" is 1 (or 0 with no labels)","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+    auto j = GENERATE(json::parse(R"({"cols":1,"data":{"a":["x"]}})"),
+                      json::parse(R"({"cols":1})"),
+                      json::parse(R"({"cols":0,"data":{}})"), // as an unused
+                      json::parse(R"({"cols":0})"));          // LabelSetClient writes
+    CAPTURE(j.dump());
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, LabelSet()));
+    auto d = j.get<LabelSet>();
+    CHECK(d.size() == (j.contains("data") ? fluid::asSigned(j["data"].size()) : 0));
 }
 
 TEST_CASE("FluidDataSet loads JSON with a point given as an object without throwing","[FluidDataSet]")
