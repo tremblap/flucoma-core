@@ -8,6 +8,7 @@
 #include <catch2/catch_all.hpp> 
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <vector>
@@ -187,6 +188,37 @@ TEST_CASE("FluidDataSet survives a round trip through JSON when empty","[FluidDa
     auto dst = j.get<DataSet>();
     CHECK(dst.size() == 0);
     CHECK(dst.dims() == 5);
+}
+
+TEST_CASE("FluidDataSet reads NaN and infinities back as NaN","[FluidDataSet]")
+{
+    // nlohmann::json writes them as null: from_json read a point holding one
+    // as the previous point's values (here a's)
+    using Doubles = fluid::FluidDataSet<std::string, double, 1>;
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    Doubles src(3);
+    FluidTensor<double, 1> a{1, 2, 3}, b{nan, inf, -inf}, c{4, nan, 6};
+    src.add("a", a);
+    src.add("b", b);
+    src.add("c", c);
+
+    // through text, as DataClient's write() and read() go
+    auto j = nlohmann::json::parse(nlohmann::json(src).dump());
+    REQUIRE(fluid::check_json(j, Doubles()));
+    auto dst = j.get<Doubles>();
+
+    FluidTensor<double, 1> point(3);
+    REQUIRE(dst.get("a", point));
+    CHECK_THAT(point, Catch::Matchers::RangeEquals(a));
+    REQUIRE(dst.get("b", point));
+    CHECK(std::isnan(point(0)));
+    CHECK(std::isnan(point(1)));
+    CHECK(std::isnan(point(2)));
+    REQUIRE(dst.get("c", point));
+    CHECK(point(0) == 4);
+    CHECK(std::isnan(point(1)));
+    CHECK(point(2) == 6);
 }
 
 TEST_CASE("FluidDataSet loads JSON without \"data\" as empty","[FluidDataSet]")

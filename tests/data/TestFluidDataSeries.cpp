@@ -7,6 +7,7 @@
 #include <catch2/catch_all.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
@@ -390,6 +391,31 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON when empty","[Flui
     auto dst = j.get<DataSeries>();
     CHECK(dst.size() == 0);
     CHECK(dst.dims() == 3);
+}
+
+TEST_CASE("FluidDataSeries reads NaN and infinities back as NaN","[FluidDataSeries]")
+{
+    // nlohmann::json writes them as null: from_json read a frame holding one
+    // as the previous frame's values
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    FluidTensor<double, 2> s{{1, 2}, {nan, inf}, {-inf, 3}};
+    DataSeries src(2);
+    src.addSeries("s", s);
+
+    // through text, as DataClient's write() and read() go
+    auto j = nlohmann::json::parse(nlohmann::json(src).dump());
+    REQUIRE(fluid::check_json(j, DataSeries()));
+    auto dst = j.get<DataSeries>();
+
+    REQUIRE(dst.getNumFrames("s") == 3);
+    auto frames = dst.getSeries("s");
+    CHECK(frames(0, 0) == 1);
+    CHECK(frames(0, 1) == 2);
+    CHECK(std::isnan(frames(1, 0)));
+    CHECK(std::isnan(frames(1, 1)));
+    CHECK(std::isnan(frames(2, 0)));
+    CHECK(frames(2, 1) == 3);
 }
 
 TEST_CASE("FluidDataSeries loads JSON without \"data\" as empty","[FluidDataSeries]")

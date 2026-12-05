@@ -23,6 +23,7 @@
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <type_traits>
 
 namespace fluid {
 
@@ -58,6 +59,29 @@ inline bool check_json(const nlohmann::json &j,
 
 namespace impl {
 
+// Whether x is a value of a point of Ts: a number, or for strings a string.
+// For floating-point Ts it may also be null, as nlohmann::json writes NaN and
+// infinities.
+template <typename T>
+bool isValueJSON(const nlohmann::json &x) {
+  return x.is_number() || (std::is_floating_point<T>::value && x.is_null());
+}
+
+template <>
+inline bool isValueJSON<std::string>(const nlohmann::json &x) {
+  return x.is_string();
+}
+
+// The value x holds, as isValueJSON<T>() allows it: null as NaN (so an
+// infinity comes back as NaN too)
+template <typename T>
+T valueFromJSON(const nlohmann::json &x) {
+  if constexpr (std::is_floating_point<T>::value) {
+    if (x.is_null()) return std::numeric_limits<T>::quiet_NaN();
+  }
+  return x.get<T>();
+}
+
 template <typename T, typename Validator>
 void from_json(const nlohmann::json &j, FluidTensor<T, 1>& t, Validator&& validate)
 {
@@ -70,17 +94,17 @@ void from_json(const nlohmann::json &j, FluidTensor<T, 1>& t, Validator&& valida
     return;
   for(auto&& el:j)if(!validate(el)) return;
   std::transform(j.begin(), j.begin() + t.size(), t.begin(), [](const json& x)
-  {return x.get<T>();});
+  {return valueFromJSON<T>(x);});
 }
 } //impl
 
 template <typename T>
 void from_json(const nlohmann::json &j, FluidTensor<T, 1> &t) {
-  impl::from_json(j, t, [](const auto& x){ return x.is_number(); });
+  impl::from_json(j, t, impl::isValueJSON<T>);
 }
 
 inline void from_json(const nlohmann::json &j, FluidTensor<std::string, 1> &t) {
-  impl::from_json(j, t, [](const auto& x){ return x.is_string(); });
+  impl::from_json(j, t, impl::isValueJSON<std::string>);
 }
 
 template <typename T>
