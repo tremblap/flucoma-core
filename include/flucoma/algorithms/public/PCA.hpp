@@ -158,7 +158,7 @@ public:
   VectorXd mValues;
   ArrayXd  mExplainedVariance;
   VectorXd mMean;
-  index    mNumDataPoints;
+  index    mNumDataPoints{0};
   bool     mInitialized{false};
 };
 }// namespace algorithm
