@@ -27,6 +27,10 @@ constexpr auto UMAPParams = defineParameters(
     FloatParam("learnRate", "Learning Rate", 0.1, Min(0.0), Max(1.0)),
     LongParam("seed", "Random Seed", -1));
 
+// fit() and fitTransform() find each point's neighbours among the others
+static const std::string TooManyNeighbours{
+    "Number of Neighbours is greater or equal to the size of the dataset"};
+
 class UMAPClient : public FluidBaseClient,
                    OfflineIn,
                    OfflineOut,
@@ -81,8 +85,7 @@ public:
     auto src = srcPtr->getDataSet();
     auto dest = destPtr->getDataSet();
     if (src.size() == 0) return Error(EmptyDataSet);
-    if (get<kNumNeighbors>() >= src.size())
-      return Error("Number of Neighbours is greater or equal to the size of the the dataset");
+    if (get<kNumNeighbors>() >= src.size()) return Error(TooManyNeighbours);
     FluidDataSet<string, double, 1> result;
     try
     {
@@ -104,8 +107,7 @@ public:
     if (!srcPtr) return Error(NoDataSet);
     auto src = srcPtr->getDataSet();
     if (src.size() == 0) return Error(EmptyDataSet);
-    if (get<kNumNeighbors>() > src.size())
-      return Error("Number of Neighbours is larger than dataset");
+    if (get<kNumNeighbors>() >= src.size()) return Error(TooManyNeighbours);
     StringVector                    ids{src.getIds()};
     FluidDataSet<string, double, 1> result;
     result = mAlgorithm.train(src, get<kNumNeighbors>(), get<kNumDimensions>(),
