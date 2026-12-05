@@ -85,6 +85,8 @@ public:
     auto src = srcPtr->getDataSet();
     auto dest = destPtr->getDataSet();
     if (src.size() == 0) return Error(EmptyDataSet);
+    // UMAP finds neighbours with a KDTree, which holds no points of no values
+    if (src.pointSize() == 0) return Error(SmallDim);
     if (get<kNumNeighbors>() >= src.size()) return Error(TooManyNeighbours);
     FluidDataSet<string, double, 1> result;
     try
@@ -107,6 +109,7 @@ public:
     if (!srcPtr) return Error(NoDataSet);
     auto src = srcPtr->getDataSet();
     if (src.size() == 0) return Error(EmptyDataSet);
+    if (src.pointSize() == 0) return Error(SmallDim); // as in fitTransform()
     if (get<kNumNeighbors>() >= src.size()) return Error(TooManyNeighbours);
     StringVector                    ids{src.getIds()};
     FluidDataSet<string, double, 1> result;

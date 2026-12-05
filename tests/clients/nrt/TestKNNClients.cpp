@@ -1,4 +1,5 @@
 #include <catch2/catch_all.hpp>
+#include <flucoma/clients/nrt/KDTreeClient.hpp>
 #include <flucoma/clients/nrt/KNNClassifierClient.hpp>
 #include <flucoma/clients/nrt/KNNRegressorClient.hpp>
 #include <flucoma/data/FluidJSON.hpp>
@@ -10,6 +11,7 @@
 
 using fluid::FluidTensor;
 using fluid::algorithm::KDTree;
+using fluid::client::kdtree::KDTreeClient;
 using fluid::client::knnclassifier::KNNClassifierClient;
 using fluid::client::knnclassifier::KNNClassifierData;
 using fluid::client::knnregressor::KNNRegressorClient;
@@ -313,4 +315,41 @@ TEST_CASE("KNNClassifierClient maps labels to indices as a new client does when 
     }
     CHECK(fresh.client.encodeIndex("z") == 0);
     CHECK(fresh.client.encodeIndex("w") == 1);
+}
+
+TEST_CASE("KDTree and KNN clients refuse to fit points of no values","[KDTreeClient][KNNClassifierClient][KNNRegressorClient]")
+{
+    // a KDTree splits points by their values: it held none of these, though
+    // it counted them, so it found no neighbours, and wrote a file of empty
+    // ids and children pointing back to its first node
+    NamedClient<fluid::client::dataset::DataSetClient> points("knnNoValuesPoints");
+    REQUIRE(points.client()
+                .load(R"({"cols": 0, "data": {"a": [], "b": [], "c": []}})")
+                .ok());
+    REQUIRE(points.client().size().value() == 3);
+    NamedClient<fluid::client::labelset::LabelSetClient> labelSet("knnNoValuesLabels");
+    labelSet.client().setLabelSet(threeLabels());
+    NamedClient<fluid::client::dataset::DataSetClient> targetSet("knnNoValuesTargets");
+    targetSet.client().setDataSet(threeTargets());
+    const fluid::client::InputDataSetClientRef pointsRef("knnNoValuesPoints");
+
+    TestClient<KDTreeClient> tree;
+    auto fittedTree = tree.client.fit(pointsRef);
+    CHECK_FALSE(fittedTree.ok());
+    CHECK(fittedTree.message() == fluid::client::SmallDim);
+    CHECK_FALSE(tree.client.initialized());
+
+    TestClient<KNNClassifierClient> classifier;
+    auto fittedClassifier = classifier.client.fit(
+        pointsRef, fluid::client::InputLabelSetClientRef("knnNoValuesLabels"));
+    CHECK_FALSE(fittedClassifier.ok());
+    CHECK(fittedClassifier.message() == fluid::client::SmallDim);
+    CHECK_FALSE(classifier.client.initialized());
+
+    TestClient<KNNRegressorClient> regressor;
+    auto fittedRegressor = regressor.client.fit(
+        pointsRef, fluid::client::InputDataSetClientRef("knnNoValuesTargets"));
+    CHECK_FALSE(fittedRegressor.ok());
+    CHECK(fittedRegressor.message() == fluid::client::SmallDim);
+    CHECK_FALSE(regressor.client.initialized());
 }

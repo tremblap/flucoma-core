@@ -47,3 +47,30 @@ TEST_CASE("UMAPClient fit and fitTransform refuse as many neighbours as points",
     CHECK(refitted.ok());
     CHECK(u.client.size().value() == 10);
 }
+
+TEST_CASE("UMAPClient fit and fitTransform refuse points of no values","[UMAPClient]")
+{
+    // UMAP finds each point's neighbours with a KDTree, which held none of
+    // these, so it read past the neighbours it found
+    NamedClient<DataSetClient> points("umapNoValuesPoints");
+    NamedClient<DataSetClient> embedding("umapNoValuesEmbedding");
+    std::string json = R"({"cols": 0, "data": {)";
+    for (int i = 0; i < 10; i++)
+        json += (i > 0 ? ", \"p" : "\"p") + std::to_string(i) + "\": []";
+    json += "}}";
+    REQUIRE(points.client().load(json).ok());
+    REQUIRE(points.client().size().value() == 10);
+    const InputDataSetClientRef pointsRef("umapNoValuesPoints");
+
+    TestClient<UMAPClient> u;
+    u.params.template set<2>(fluid::index(3), nullptr); // numNeighbours
+    auto fitted = u.client.fit(pointsRef);
+    CHECK_FALSE(fitted.ok());
+    CHECK(fitted.message() == fluid::client::SmallDim);
+    CHECK_FALSE(u.client.initialized());
+    auto fitTransformed =
+        u.client.fitTransform(pointsRef, DataSetClientRef("umapNoValuesEmbedding"));
+    CHECK_FALSE(fitTransformed.ok());
+    CHECK(fitTransformed.message() == fluid::client::SmallDim);
+    CHECK_FALSE(u.client.initialized());
+}
