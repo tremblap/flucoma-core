@@ -126,6 +126,9 @@ public:
       auto srcDataSet = srcPtr->getDataSet();
       if (srcDataSet.size() == 0) return Error<void>(EmptyDataSet);
       if (!mAlgorithm.initialized()) return Error<void>(NoDataFitted);
+      // a value for each component at most, which inverseProcess() reads
+      if (srcDataSet.pointSize() > mAlgorithm.size())
+        return Error<void>(WrongPointSize);
       StringVector ids{srcDataSet.getIds()};
       RealMatrix   paddedInput(srcPtr->size(), mAlgorithm.dims());
       auto         inputData = srcDataSet.getData();

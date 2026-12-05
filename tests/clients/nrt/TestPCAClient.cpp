@@ -13,6 +13,7 @@ using fluid::client::DataSetClientRef;
 using fluid::client::InputDataSetClientRef;
 using fluid::client::LargeDim;
 using fluid::client::MemoryBufferAdaptor;
+using fluid::client::WrongPointSize;
 using fluid::client::dataset::DataSetClient;
 using fluid::client::pca::PCAClient;
 using namespace fluid::testing;
@@ -141,4 +142,73 @@ TEST_CASE("PCAClient inverse-transforms what it transforms","[PCAClient]")
                            WithinAbs(point[static_cast<std::size_t>(j)], 1e-5));
         }
     }
+}
+
+TEST_CASE("PCAClient refuses to inverse-transform points of more values than it has components","[PCAClient]")
+{
+    // it read a value for each component, and copied the points into a matrix
+    // of as many columns as the points it was fitted to have values, which
+    // asserted in debug builds for wider points
+    auto fittedTo = GENERATE(2, 5);
+    CAPTURE(fittedTo);
+    const Points&      points = fittedTo == 5 ? fivePoints : twoPoints;
+    const fluid::index components = fittedTo == 5 ? 3 : 2;
+    // 2 points of a value more than it has components
+    const Points wide(2, std::vector<double>(
+                             static_cast<std::size_t>(components + 1), 1.0));
+
+    NamedClient<DataSetClient> fitted("pcaWideFitted");
+    NamedClient<DataSetClient> widePoints("pcaWidePoints");
+    NamedClient<DataSetClient> back("pcaWideBack");
+    fitted.client().setDataSet(dataSet(points));
+    widePoints.client().setDataSet(dataSet(wide));
+
+    TestClient<PCAClient> p;
+    REQUIRE(p.client.fit(InputDataSetClientRef("pcaWideFitted")).ok());
+    REQUIRE(p.client.size().value() == components);
+    auto inverse = p.client.inverseTransform(InputDataSetClientRef("pcaWidePoints"),
+                                             DataSetClientRef("pcaWideBack"));
+    CHECK_FALSE(inverse.ok());
+    CHECK(inverse.message() == WrongPointSize);
+}
+
+TEST_CASE("PCAClient inverse-transforms points of fewer values than it has components as if padded with zeros","[PCAClient]")
+{
+    auto fittedTo = GENERATE(2, 5);
+    CAPTURE(fittedTo);
+    const Points& points = fittedTo == 5 ? fivePoints : twoPoints;
+    // points of a value fewer than it has components, and the same with a 0
+    const Points narrow =
+        fittedTo == 5 ? Points{{1, -2}, {0.5, 3}} : Points{{1}, {-2}};
+    const Points padded = fittedTo == 5 ? Points{{1, -2, 0}, {0.5, 3, 0}}
+                                        : Points{{1, 0}, {-2, 0}};
+
+    NamedClient<DataSetClient> fitted("pcaNarrowFitted");
+    NamedClient<DataSetClient> narrowPoints("pcaNarrowPoints");
+    NamedClient<DataSetClient> paddedPoints("pcaNarrowPadded");
+    NamedClient<DataSetClient> narrowBack("pcaNarrowBack");
+    NamedClient<DataSetClient> paddedBack("pcaNarrowPaddedBack");
+    fitted.client().setDataSet(dataSet(points));
+    narrowPoints.client().setDataSet(dataSet(narrow));
+    paddedPoints.client().setDataSet(dataSet(padded));
+
+    TestClient<PCAClient> p;
+    REQUIRE(p.client.fit(InputDataSetClientRef("pcaNarrowFitted")).ok());
+    auto inverse = p.client.inverseTransform(InputDataSetClientRef("pcaNarrowPoints"),
+                                             DataSetClientRef("pcaNarrowBack"));
+    INFO(inverse.message());
+    REQUIRE(inverse.ok());
+    REQUIRE(p.client
+                .inverseTransform(InputDataSetClientRef("pcaNarrowPadded"),
+                                  DataSetClientRef("pcaNarrowPaddedBack"))
+                .ok());
+    DataSet fromNarrow = narrowBack.client().getDataSet();
+    DataSet fromPadded = paddedBack.client().getDataSet();
+    REQUIRE(fromNarrow.size() == 2);
+    REQUIRE(fromNarrow.pointSize() == 3);
+    REQUIRE(fromPadded.pointSize() == 3);
+    for (fluid::index i = 0; i < 2; i++)
+        for (fluid::index j = 0; j < 3; j++)
+            CHECK_THAT(fromNarrow.getData()(i, j),
+                       WithinAbs(fromPadded.getData()(i, j), 1e-12));
 }
