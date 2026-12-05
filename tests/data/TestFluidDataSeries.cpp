@@ -5,6 +5,7 @@
 
 #include <string>
 #include <type_traits>
+#include <vector>
 
 using DataSeries = fluid::FluidDataSeries<std::string, double, 1>;
 using fluid::FluidTensor;
@@ -115,6 +116,70 @@ TEST_CASE("FluidDataSeries can be constructed from ids and series","[FluidDataSe
         CHECK(d.initialized() == false);
         CHECK(d.size() == 0);
         CHECK(d.dims() == 0);
+        CHECK(d.getData().size() == 0);
+    }
+}
+
+TEST_CASE("FluidDataSeries can have frames and series removed","[FluidDataSeries]")
+{
+    FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}, {6, 7, 8}};
+    FluidTensor<double, 2> b{{10, 11, 12}};
+    FluidTensor<double, 2> c{{20, 21, 22}, {23, 24, 25}};
+
+    DataSeries d(3);
+    d.addSeries("a", a);
+    d.addSeries("b", b);
+    d.addSeries("c", c);
+
+    SECTION("Frames")
+    {
+        CHECK(d.removeFrame("a", 1) == true); // middle frame
+        CHECK(d.getNumFrames("a") == 2);
+        REQUIRE_THAT(d.getSeries("a"),
+                     Catch::Matchers::RangeEquals(std::vector<double>{0, 1, 2, 6, 7, 8}));
+
+        CHECK(d.removeFrame("a", -1) == true); // negative times count from the end
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a.row(0)));
+
+        CHECK(d.removeFrame("a", 1) == false); // out of range
+        CHECK(d.removeFrame("a", -2) == false);
+        CHECK(d.removeFrame("z", 0) == false); // missing id
+
+        CHECK(d.removeFrame("b", 0) == true); // the only frame: removes the series
+        CHECK(d.size() == 2);
+        CHECK(d.getIndex("b") == -1);
+        CHECK(d.getIndex("c") == 1);
+        REQUIRE_THAT(d.getSeries("c"), Catch::Matchers::RangeEquals(c));
+    }
+
+    SECTION("Series")
+    {
+        CHECK(d.removeSeries("b") == true);
+        CHECK(d.removeSeries("b") == false);
+        CHECK(d.size() == 2);
+        CHECK(d.getIndex("a") == 0);
+        CHECK(d.getIndex("c") == 1); // later series move down
+        CHECK(d.getNumFrames("b") == -1);
+        REQUIRE_THAT(d.getIds(),
+                     Catch::Matchers::RangeEquals(std::vector<std::string>{"a", "c"}));
+        REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
+        REQUIRE_THAT(d.getSeries("c"), Catch::Matchers::RangeEquals(c));
+
+        FluidTensor<double, 2> out(1, 3);
+        CHECK(d.getSeries("b", out) == false);
+        CHECK(d.updateSeries("b", b) == false);
+
+        CHECK(d.addSeries("b", b) == true); // a removed id can be added again
+        CHECK(d.getIndex("b") == 2);
+        REQUIRE_THAT(d.getSeries("b"), Catch::Matchers::RangeEquals(b));
+
+        CHECK(d.removeSeries("a") == true);
+        CHECK(d.removeSeries("c") == true);
+        CHECK(d.removeSeries("b") == true);
+        CHECK(d.initialized() == false);
+        CHECK(d.size() == 0);
+        CHECK(d.dims() == 3); // as with FluidDataSet, dims survive emptying
+        CHECK(d.getIds().size() == 0);
         CHECK(d.getData().size() == 0);
     }
 }

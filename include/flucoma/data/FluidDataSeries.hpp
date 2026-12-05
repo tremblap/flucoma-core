@@ -201,13 +201,14 @@ public:
     auto pos = mIndex.find(id);
     if (pos == mIndex.end()) return false;
 
-    mData.erase(mData.begin() + pos->second);
-    mIds.deleteRow(pos->second);
+    auto current = pos->second; // pos is invalidated by the erase below
+    mData.erase(mData.begin() + current);
+    mIds.deleteRow(current);
     mIndex.erase(id);
 
     for (auto& point : mIndex)
     {
-      if (point.second > pos->second) point.second--;
+      if (point.second > current) point.second--;
     }
 
     return true;
