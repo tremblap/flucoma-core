@@ -144,6 +144,8 @@ void to_json(nlohmann::json &j, const FluidDataSeries<std::string, T, 1> &ds) {
   auto ids = ds.getIds();
   auto data = ds.getData();
   j["cols"] = ds.pointSize();
+  j["data"] = nlohmann::json::object(); // even with no series, as check_json
+                                        // and from_json need it
   std::stringstream timestring;
   for (index r = 0; r < ds.size(); r++) {
     auto series = data[r];

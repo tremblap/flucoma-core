@@ -358,6 +358,18 @@ TEST_CASE("FluidDataSeries survives a round trip through JSON","[FluidDataSeries
     REQUIRE_THAT(dst.getSeries("t"), Catch::Matchers::RangeEquals(t));
 }
 
+TEST_CASE("FluidDataSeries survives a round trip through JSON when empty","[FluidDataSeries]")
+{
+    DataSeries src(3);
+    nlohmann::json j = src;
+
+    // as DataClient::read() and load() do
+    REQUIRE(fluid::check_json(j, src));
+    auto dst = j.get<DataSeries>();
+    CHECK(dst.size() == 0);
+    CHECK(dst.dims() == 3);
+}
+
 // the keys of a series' frames, each padded with zeros to width digits
 static std::vector<std::string> frameKeys(fluid::index frames, int width)
 {
@@ -615,8 +627,7 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         for (auto const& heldId : ids) stored.push_back(d.getSeries(heldId).data());
         REQUIRE(viewed == stored);
 
-        // (an empty series' JSON has no "data", which check_json rejects)
-        if (step % 100 == 99 && !ids.empty())
+        if (step % 100 == 99)
         {
             nlohmann::json j = d;
             REQUIRE(fluid::check_json(j, d));
