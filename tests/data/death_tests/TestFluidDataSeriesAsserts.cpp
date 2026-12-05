@@ -1,0 +1,45 @@
+#undef NDEBUG
+
+#include <catch2/catch_all.hpp>
+#include <flucoma/data/FluidTensor.hpp>
+#include <flucoma/data/FluidDataSeries.hpp>
+
+#include <string>
+
+// Each test case here must abort: they are registered with WILL_FAIL
+
+using DataSeries = fluid::FluidDataSeries<std::string, double, 1>;
+using fluid::FluidTensor;
+using fluid::FluidTensorView;
+
+TEST_CASE("FluidDataSeries addFrame with a frame of the wrong size","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 1> frame{0, 1};
+  d.addFrame("a", frame);
+}
+
+TEST_CASE("FluidDataSeries constructed from different numbers of ids and series","[FluidDataSeries]"){
+  FluidTensor<std::string, 1> ids{"a", "b"};
+  FluidTensor<double, 2> a{{0, 1, 2}};
+  fluid::rt::vector<FluidTensorView<const double, 2>> series;
+  series.emplace_back(a);
+  DataSeries d(ids, series);
+}
+
+TEST_CASE("FluidDataSeries getFrame with a time past the end","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+  d.addSeries("a", a);
+  DataSeries const& cd = d;
+  auto frame = cd.getFrame("a", 2);
+  (void) frame;
+}
+
+TEST_CASE("FluidDataSeries getFrame with a time before the start","[FluidDataSeries]"){
+  DataSeries d(3);
+  FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
+  d.addSeries("a", a);
+  DataSeries const& cd = d;
+  auto frame = cd.getFrame("a", -3);
+  (void) frame;
+}

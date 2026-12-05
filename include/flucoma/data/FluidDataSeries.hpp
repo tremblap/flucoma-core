@@ -119,7 +119,7 @@ public:
     auto pos = mIndex.find(id);
     if (pos != mIndex.end())
     {
-      assert(time < mData[pos->second].rows() ||
+      assert(time < mData[pos->second].rows() &&
              time >= -mData[pos->second].rows());
 
       time += time < 0 ? mData[pos->second].rows() : 0;
