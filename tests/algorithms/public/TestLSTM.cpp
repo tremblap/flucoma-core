@@ -4,6 +4,8 @@
 #include <flucoma/data/FluidJSON.hpp>
 #include <flucoma/data/FluidTensor.hpp>
 
+#include <cstring>
+#include <new>
 #include <utility>
 
 using LSTM = fluid::algorithm::Recur<fluid::algorithm::LSTMCell>;
@@ -111,4 +113,18 @@ TEST_CASE("Recur copies and moves a fitted LSTM with its sizes and weights and w
         moved = std::move(lstm);
         check(moved);
     }
+}
+
+TEST_CASE("Recur clears and resets a new LSTM as unfitted","[Recur]")
+{
+    // its number of layers had no initial value, so clear() and reset()
+    // looped over as many layers as its memory happened to say, reading past
+    // its sizes and layers, of which it has none
+    alignas(LSTM) unsigned char memory[sizeof(LSTM)];
+    std::memset(memory, 0x5a, sizeof(memory));
+    auto lstm = new (memory) LSTM;
+    SECTION("cleared") { lstm->clear(); }
+    SECTION("reset") { lstm->reset(); }
+    checkUnfitted(*lstm);
+    lstm->~LSTM();
 }

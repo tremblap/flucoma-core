@@ -478,7 +478,7 @@ private:
   bool mTrained{false};
 
   IndexVector mSizes;
-  index mSize;
+  index mSize{0}; // layers
 
   // pointers rather than ref so Recur can be default constructible
   ParamVector mParams; // parameters of the layers
