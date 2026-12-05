@@ -54,7 +54,12 @@ void to_json(nlohmann::json& j, const DTWRegressorData& data)
 bool check_json(const nlohmann::json& j, const DTWRegressorData&)
 {
   return fluid::check_json(j, {"mappings", "series"},
-                           {JSONTypes::OBJECT, JSONTypes::OBJECT});
+                           {JSONTypes::OBJECT, JSONTypes::OBJECT}) &&
+         fluid::check_json(j.at("series"),
+                           FluidDataSeries<std::string, double, 1>()) &&
+         fluid::check_json(j.at("mappings"),
+                           FluidDataSet<std::string, double, 1>()) &&
+         fluid::sameIds(j.at("series"), j.at("mappings"));
 }
 
 void from_json(const nlohmann::json& j, DTWRegressorData& data)

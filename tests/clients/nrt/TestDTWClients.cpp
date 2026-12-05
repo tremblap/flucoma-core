@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using fluid::FluidTensor;
@@ -66,6 +67,110 @@ static nlohmann::json regressorJSON()
     j["series"] = threeSeries();
     j["mappings"] = mappings;
     return j;
+}
+
+// A trained classifier's JSON: a series "only", of a frame {0, 1}, labelled w
+static nlohmann::json oneSeriesClassifierJSON()
+{
+    Series series(2);
+    FluidTensor<double, 2> frame{{0, 1}};
+    series.addSeries("only", frame);
+    LabelSet labels(1);
+    FluidTensor<std::string, 1> label{"w"};
+    labels.add("only", label);
+    nlohmann::json j;
+    j["series"] = series;
+    j["labels"] = labels;
+    return j;
+}
+
+// A trained regressor's JSON: a series "only", of a frame {0, 1}, mapped to
+// {5, 50}
+static nlohmann::json oneSeriesRegressorJSON()
+{
+    Series series(2);
+    FluidTensor<double, 2> frame{{0, 1}};
+    series.addSeries("only", frame);
+    DataSet mappings(2);
+    FluidTensor<double, 1> mapping{5, 50};
+    mappings.add("only", mapping);
+    nlohmann::json j;
+    j["series"] = series;
+    j["mappings"] = mappings;
+    return j;
+}
+
+using json = nlohmann::json;
+using BrokenFiles = std::vector<std::pair<std::string, json>>;
+
+// Loads each file, which must be refused, without throwing or changing the
+// model loaded before
+template <typename Client>
+static void checkRefused(Client& client, BrokenFiles const& files)
+{
+    auto before = client.dump().value();
+    for (auto& [what, j] : files)
+    {
+        INFO(what);
+        fluid::client::MessageResult<void> loaded;
+        CHECK_NOTHROW(loaded = client.load(j.dump()));
+        CHECK(loaded.message() == "Invalid JSON format");
+        CHECK(client.dump().value() == before);
+    }
+}
+
+TEST_CASE("DTWClassifierClient refuses malformed JSON without throwing","[DTWClassifierClient]")
+{
+    BrokenFiles files;
+    auto add = [&files](std::string what, auto breakIt) {
+        json j = classifierJSON(); // a, b and c labelled x, y and z
+        breakIt(j);
+        files.emplace_back(what, j);
+    };
+    add("series without cols", [](json& j) { j["series"].erase("cols"); });
+    add("series whose data isn't an object",
+        [](json& j) { j["series"]["data"] = json::array({1, 2}); });
+    add("labels without cols", [](json& j) { j["labels"].erase("cols"); });
+    add("labels whose data isn't an object",
+        [](json& j) { j["labels"]["data"] = json::array({"x", "y", "z"}); });
+    add("labels missing a series' id",
+        [](json& j) { j["labels"]["data"].erase("c"); });
+    add("labels for an id with no series",
+        [](json& j) { j["labels"]["data"]["d"] = {"w"}; });
+    add("labels of no columns", [](json& j) { j["labels"]["cols"] = 0; });
+    add("labels of two columns", [](json& j) {
+        j["labels"]["cols"] = 2;
+        for (auto& label : j["labels"]["data"]) label.push_back("w");
+    });
+
+    TestClient<DTWClassifierClient> t;
+    REQUIRE(t.client.load(oneSeriesClassifierJSON().dump()).ok());
+    checkRefused(t.client, files);
+}
+
+TEST_CASE("DTWRegressorClient refuses malformed JSON without throwing","[DTWRegressorClient]")
+{
+    BrokenFiles files;
+    auto add = [&files](std::string what, auto breakIt) {
+        json j = regressorJSON(); // a, b and c mapped to {1, 10}, {2, 20}, {3, 30}
+        breakIt(j);
+        files.emplace_back(what, j);
+    };
+    add("series without cols", [](json& j) { j["series"].erase("cols"); });
+    add("series whose data isn't an object",
+        [](json& j) { j["series"]["data"] = json::array({1, 2}); });
+    add("mappings without cols", [](json& j) { j["mappings"].erase("cols"); });
+    add("mappings whose data isn't an object", [](json& j) {
+        j["mappings"]["data"] = json::array({json::array({1, 10})});
+    });
+    add("mappings missing a series' id",
+        [](json& j) { j["mappings"]["data"].erase("c"); });
+    add("mappings for an id with no series",
+        [](json& j) { j["mappings"]["data"]["d"] = {4, 40}; });
+
+    TestClient<DTWRegressorClient> t;
+    REQUIRE(t.client.load(oneSeriesRegressorJSON().dump()).ok());
+    checkRefused(t.client, files);
 }
 
 TEST_CASE("DTWClassifierClient refuses query buffers it can't use","[DTWClassifierClient]")

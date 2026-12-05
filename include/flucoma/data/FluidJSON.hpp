@@ -228,6 +228,18 @@ void from_json(const nlohmann::json &j, FluidDataSeries<std::string, T, 1> &ds) 
   }
 }
 
+// Whether the JSON of two DataSets or DataSeries, as their check_json accepts
+// it, holds the same ids, as a model's inputs and outputs must
+inline bool sameIds(const nlohmann::json &a, const nlohmann::json &b) {
+  auto ids = [](const nlohmann::json &j) {
+    std::vector<std::string> result;
+    if (j.contains("data"))
+      for (auto &item : j.at("data").items()) result.push_back(item.key());
+    return result; // in order: nlohmann::json keeps object keys sorted
+  };
+  return ids(a) == ids(b);
+}
+
 namespace algorithm {
 // KDTree
 inline void to_json(nlohmann::json &j, const KDTree &tree) {

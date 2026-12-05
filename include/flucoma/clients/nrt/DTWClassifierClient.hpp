@@ -50,7 +50,13 @@ void to_json(nlohmann::json& j, const DTWClassifierData& data)
 bool check_json(const nlohmann::json& j, const DTWClassifierData&)
 {
   return fluid::check_json(j, {"labels", "series"},
-                           {JSONTypes::OBJECT, JSONTypes::OBJECT});
+                           {JSONTypes::OBJECT, JSONTypes::OBJECT}) &&
+         fluid::check_json(j.at("series"),
+                           FluidDataSeries<std::string, double, 1>()) &&
+         fluid::check_json(j.at("labels"),
+                           FluidDataSet<std::string, std::string, 1>()) &&
+         j.at("labels").at("cols") == 1 && // a label for each series
+         fluid::sameIds(j.at("series"), j.at("labels"));
 }
 
 void from_json(const nlohmann::json& j, DTWClassifierData& data)
