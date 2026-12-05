@@ -473,10 +473,79 @@ TEST_CASE("FluidDataSeries loads JSON whose \"cols\" is a whole number from 0 to
     CHECK(d.dims() == cols.get<fluid::index>());
 }
 
-TEST_CASE("FluidDataSeries loads JSON with a frame given as an object without throwing","[FluidDataSeries]")
+TEST_CASE("FluidDataSeries refuses JSON with a frame that isn't \"cols\" values","[FluidDataSeries]")
 {
-    // a frame is an array of values, or for one value the value itself: one
-    // given as an object is malformed, which mustn't throw, whatever the width
+    // a frame is an array of "cols" numbers (or nulls, for NaN), as to_json
+    // writes it: from_json read any other short, or not at all, leaving it
+    // the previous frame's values (here frame 0's)
+    using json = nlohmann::json;
+    auto frame = GENERATE(as<std::string>{}, "[1]", "[]", "[1,2,3]",
+                          R"(["a","b"])", R"([1,"b"])", "null", "true",
+                          R"({"k":1})", "5", "[[1,2]]");
+    json j{{"cols", 2}};
+    j["data"]["s"]["0"] = {1, 2};
+    j["data"]["s"]["1"] = json::parse(frame);
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSeries()));
+}
+
+TEST_CASE("FluidDataSeries takes null for NaN in frames of floating-point values only","[FluidDataSeries]")
+{
+    // as nlohmann::json writes NaN in an array; a bare null, which from_json
+    // reads as no value, isn't a frame
+    using Ints = fluid::FluidDataSeries<std::string, int, 1>;
+    using json = nlohmann::json;
+    auto j = json::parse(R"({"cols":2,"data":{"s":{"0":[1,null]}}})");
+    CHECK(fluid::check_json(j, DataSeries()));
+    CHECK_FALSE(fluid::check_json(j, Ints()));
+    CHECK(fluid::check_json(json::parse(R"({"cols":1,"data":{"s":{"0":[null]}}})"),
+                            DataSeries()));
+    CHECK_FALSE(fluid::check_json(
+        json::parse(R"({"cols":1,"data":{"s":{"0":null}}})"), DataSeries()));
+}
+
+TEST_CASE("FluidDataSeries refuses JSON with a series that isn't an object of frames","[FluidDataSeries]")
+{
+    // a series is an object of one or more frames, as to_json writes it:
+    // from_json dropped one of none, and read any other as frames it isn't
+    using json = nlohmann::json;
+    auto series = GENERATE(as<std::string>{}, "{}", "5", "[[1,2]]", "null",
+                           R"("s")");
+    json j{{"cols", 2}};
+    j["data"]["s"]["0"] = {1, 2};
+    j["data"]["t"] = json::parse(series);
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSeries()));
+}
+
+TEST_CASE("FluidDataSeries loads JSON with frames of \"cols\" values (or for one value the value itself)","[FluidDataSeries]")
+{
+    using json = nlohmann::json;
+
+    // as DataClient::read() and load() do
+    SECTION("numbers")
+    {
+        auto j = json::parse(R"({"cols":1,"data":{"s":{"0":5,"1":[6]}}})");
+        REQUIRE(fluid::check_json(j, DataSeries()));
+        auto d = j.get<DataSeries>();
+        REQUIRE_THAT(d.getSeries("s"),
+                     Catch::Matchers::RangeEquals(std::vector<double>{5, 6}));
+    }
+
+    SECTION("no values")
+    {
+        auto j = json::parse(R"({"cols":0,"data":{"s":{"0":[],"1":[]}}})");
+        REQUIRE(fluid::check_json(j, DataSeries()));
+        auto d = j.get<DataSeries>();
+        CHECK(d.size() == 1);
+        CHECK(d.getNumFrames("s") == 2);
+    }
+}
+
+TEST_CASE("FluidDataSeries refuses JSON with a frame given as an object (and from_json doesn't throw on it)","[FluidDataSeries]")
+{
+    // check_json refuses such a file, but from_json, called directly, mustn't
+    // throw on it, whatever the width
     auto cols = GENERATE(0, 1, 2);
     CAPTURE(cols);
     const std::vector<double> sevens(static_cast<std::size_t>(cols), 7);
@@ -484,7 +553,7 @@ TEST_CASE("FluidDataSeries loads JSON with a frame given as an object without th
     j["data"]["s"]["0"] = sevens;
     j["data"]["t"]["0"] = {{"k", 1}};
 
-    REQUIRE(fluid::check_json(j, DataSeries()));
+    CHECK_FALSE(fluid::check_json(j, DataSeries()));
     DataSeries d;
     REQUIRE_NOTHROW(j.get_to(d));
     REQUIRE_THAT(d.getSeries("s"), Catch::Matchers::RangeEquals(sevens));

@@ -302,10 +302,91 @@ TEST_CASE("LabelSets load JSON whose \"cols\" is 1 (or 0 with no labels)","[Flui
     CHECK(d.size() == (j.contains("data") ? fluid::asSigned(j["data"].size()) : 0));
 }
 
-TEST_CASE("FluidDataSet loads JSON with a point given as an object without throwing","[FluidDataSet]")
+TEST_CASE("FluidDataSet refuses JSON with a point that isn't \"cols\" values","[FluidDataSet]")
 {
-    // a point is an array of values, or for one value the value itself: one
-    // given as an object is malformed, which mustn't throw, whatever the width
+    // a point is an array of "cols" numbers, as to_json writes it: from_json
+    // read any other short, or not at all, leaving it the previous point's
+    // values (here a's)
+    using json = nlohmann::json;
+    auto point = GENERATE(as<std::string>{}, "[1]", "[]", "[1,2,3]",
+                          R"(["a","b"])", R"([1,"b"])", "null", "true",
+                          R"({"k":1})", "5", "[[1,2]]");
+    json j{{"cols", 2}};
+    j["data"]["a"] = {1, 2};
+    j["data"]["b"] = json::parse(point);
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, DataSet()));
+}
+
+TEST_CASE("FluidDataSet takes null for NaN in points of floating-point values only","[FluidDataSet]")
+{
+    // as nlohmann::json writes NaN in an array; a bare null, which from_json
+    // reads as no value, isn't a point
+    using Doubles = fluid::FluidDataSet<std::string, double, 1>;
+    using json = nlohmann::json;
+    auto j = json::parse(R"({"cols":2,"data":{"a":[1,null]}})");
+    CHECK(fluid::check_json(j, Doubles()));
+    CHECK_FALSE(fluid::check_json(j, DataSet())); // of ints
+    CHECK(fluid::check_json(json::parse(R"({"cols":1,"data":{"a":[null]}})"),
+                            Doubles()));
+    CHECK_FALSE(fluid::check_json(json::parse(R"({"cols":1,"data":{"a":null}})"),
+                                  Doubles()));
+}
+
+TEST_CASE("LabelSets refuse JSON with a label that isn't a string","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+    auto label = GENERATE(as<std::string>{}, "[5]", "5", "[]", R"(["x","y"])",
+                          "null", R"({"k":"x"})");
+    json j{{"cols", 1}};
+    j["data"]["a"] = {"x"};
+    j["data"]["b"] = json::parse(label);
+    CAPTURE(j.dump());
+    CHECK_FALSE(fluid::check_json(j, LabelSet()));
+}
+
+TEST_CASE("FluidDataSet loads JSON with points of \"cols\" values (or for one value the value itself)","[FluidDataSet]")
+{
+    using json = nlohmann::json;
+
+    // as DataClient::read() and load() do
+    SECTION("numbers")
+    {
+        auto j = json::parse(R"({"cols":1,"data":{"a":5,"b":[6]}})");
+        REQUIRE(fluid::check_json(j, DataSet()));
+        auto d = j.get<DataSet>();
+        FluidTensor<int, 1> point(1);
+        CHECK(d.get("a", point));
+        CHECK(point(0) == 5);
+        CHECK(d.get("b", point));
+        CHECK(point(0) == 6);
+    }
+
+    SECTION("labels")
+    {
+        auto j = json::parse(R"({"cols":1,"data":{"a":"x","b":["y"]}})");
+        REQUIRE(fluid::check_json(j, LabelSet()));
+        auto d = j.get<LabelSet>();
+        FluidTensor<std::string, 1> label(1);
+        CHECK(d.get("a", label));
+        CHECK(label(0) == "x");
+        CHECK(d.get("b", label));
+        CHECK(label(0) == "y");
+    }
+
+    SECTION("no values")
+    {
+        auto j = json::parse(R"({"cols":0,"data":{"a":[],"b":[]}})");
+        REQUIRE(fluid::check_json(j, DataSet()));
+        auto d = j.get<DataSet>();
+        CHECK(d.size() == 2);
+    }
+}
+
+TEST_CASE("FluidDataSet refuses JSON with a point given as an object (and from_json doesn't throw on it)","[FluidDataSet]")
+{
+    // check_json refuses such a file, but from_json, called directly, mustn't
+    // throw on it, whatever the width
     auto cols = GENERATE(0, 1, 2);
     CAPTURE(cols);
     const std::vector<int> sevens(static_cast<std::size_t>(cols), 7);
@@ -313,7 +394,7 @@ TEST_CASE("FluidDataSet loads JSON with a point given as an object without throw
     j["data"]["a"] = sevens;
     j["data"]["b"] = {{"k", 1}};
 
-    REQUIRE(fluid::check_json(j, DataSet()));
+    CHECK_FALSE(fluid::check_json(j, DataSet()));
     DataSet d;
     REQUIRE_NOTHROW(j.get_to(d));
     FluidTensor<int, 1> a(cols);

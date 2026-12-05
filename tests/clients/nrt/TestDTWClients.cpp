@@ -142,6 +142,10 @@ TEST_CASE("DTWClassifierClient refuses malformed JSON without throwing","[DTWCla
         j["labels"]["cols"] = 2;
         for (auto& label : j["labels"]["data"]) label.push_back("w");
     });
+    add("a series with a frame of the wrong width",
+        [](json& j) { j["series"]["data"]["b"]["1"] = {1, 2, 3}; });
+    add("a label that isn't a string",
+        [](json& j) { j["labels"]["data"]["b"] = {5}; });
 
     TestClient<DTWClassifierClient> t;
     REQUIRE(t.client.load(oneSeriesClassifierJSON().dump()).ok());
@@ -167,6 +171,10 @@ TEST_CASE("DTWRegressorClient refuses malformed JSON without throwing","[DTWRegr
         [](json& j) { j["mappings"]["data"].erase("c"); });
     add("mappings for an id with no series",
         [](json& j) { j["mappings"]["data"]["d"] = {4, 40}; });
+    add("a series with a frame of the wrong width",
+        [](json& j) { j["series"]["data"]["b"]["1"] = {1}; });
+    add("a mapping of the wrong width",
+        [](json& j) { j["mappings"]["data"]["b"] = {2}; });
 
     TestClient<DTWRegressorClient> t;
     REQUIRE(t.client.load(oneSeriesRegressorJSON().dump()).ok());

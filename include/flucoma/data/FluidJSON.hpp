@@ -169,6 +169,25 @@ inline bool checkDataJSON(const nlohmann::json &j) {
          (!j.contains("data") || j.at("data").is_object());
 }
 
+// Whether p is a point of cols Ts: an array of cols values, as to_json writes
+// it, or for one value the value itself, which from_json reads too (but not
+// null, which it reads as no value). from_json reads any other short, or not
+// at all, leaving it the previous point's values.
+template <typename T>
+bool isPointJSON(const nlohmann::json &p, index cols) {
+  if (cols == 1 && !p.is_null() && isValueJSON<T>(p)) return true;
+  return p.is_array() && p.size() == asUnsigned(cols) &&
+         std::all_of(p.begin(), p.end(), isValueJSON<T>);
+}
+
+// Whether every value of the object j is a point of cols Ts
+template <typename T>
+bool arePointsJSON(const nlohmann::json &j, index cols) {
+  return std::all_of(j.begin(), j.end(), [cols](const nlohmann::json &p) {
+    return isPointJSON<T>(p, cols);
+  });
+}
+
 } // namespace impl
 
 // FluidDataSet
@@ -184,10 +203,13 @@ void to_json(nlohmann::json &j, const FluidDataSet<std::string, T, 1> &ds) {
   }
 }
 
+// A DataSet's points must each be "cols" values, as impl::isPointJSON() allows
 template <typename T>
 bool check_json(const nlohmann::json &j,
                 const FluidDataSet<std::string, T, 1> &) {
-  return impl::checkDataJSON(j);
+  return impl::checkDataJSON(j) &&
+         (!j.contains("data") ||
+          impl::arePointsJSON<T>(j.at("data"), j.at("cols").get<index>()));
 }
 
 // A LabelSet holds a label per id, as LabelSetClient reads and writes them:
@@ -238,10 +260,23 @@ void to_json(nlohmann::json &j, const FluidDataSeries<std::string, T, 1> &ds) {
   }
 }
 
+// A DataSeries' series must each be an object of one or more frames, as to_json
+// writes them (from_json dropped a series of none, and read any other as
+// frames it isn't), and its frames must each be "cols" values, as
+// impl::isPointJSON() allows. Their keys may be anything: from_json orders
+// them by the times they stand for, and loads those that aren't numbers last.
 template <typename T>
 bool check_json(const nlohmann::json &j,
                 const FluidDataSeries<std::string, T, 1> &) {
-  return impl::checkDataJSON(j);
+  if (!impl::checkDataJSON(j)) return false;
+  if (!j.contains("data")) return true;
+  index cols = j.at("cols").get<index>();
+  auto &series = j.at("data");
+  return std::all_of(series.begin(), series.end(),
+                     [cols](const nlohmann::json &s) {
+                       return s.is_object() && !s.empty() &&
+                              impl::arePointsJSON<T>(s, cols);
+                     });
 }
 
 namespace impl {
