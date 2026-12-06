@@ -669,7 +669,7 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
     };
 
     double next = 0;
-    auto newFrame = [&next] {
+    auto newFrame = [&next, cols] {
         Frame frame(fluid::asUnsigned(cols));
         for (auto& x : frame) x = next++;
         return frame;
@@ -679,7 +679,7 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         for (auto& frame : frames) frame = newFrame();
         return frames;
     };
-    auto tensor = [](std::vector<Frame> const& frames) {
+    auto tensor = [cols](std::vector<Frame> const& frames) {
         FluidTensor<double, 2> result(fluid::asSigned(frames.size()), cols);
         for (fluid::index f = 0; f < result.rows(); f++)
         {
