@@ -30,37 +30,30 @@
 
 namespace fluid {
 
-enum class JSONTypes { STRING, NUMBER, OBJECT, ARRAY, BOOLEAN };
+enum class JSONTypes {
+  STRING,
+  NUMBER,
+  OBJECT,
+  ARRAY,
+  BOOLEAN
+};
 
-inline bool check_json(const nlohmann::json&           j,
-                       const std::vector<std::string>& keys,
-                       const std::vector<JSONTypes>&   types)
-{
-  if (keys.size() != types.size()) return false;
-  for (index i = 0; i < asSigned(keys.size()); i++)
-  {
-    const std::string& key = keys[asUnsigned(i)];
-    if (!j.contains(key)) return false;
-    const nlohmann::json& value = j.at(key);
-    switch (types[asUnsigned(i)])
-    {
-    case JSONTypes::STRING:
-      if (!value.is_string()) return false;
-      break;
-    case JSONTypes::NUMBER:
-      if (!value.is_number()) return false;
-      break;
-    case JSONTypes::OBJECT:
-      if (!value.is_object()) return false;
-      break;
-    case JSONTypes::ARRAY:
-      if (!value.is_array()) return false;
-      break;
-    case JSONTypes::BOOLEAN:
-      if (!value.is_boolean()) return false;
-      break;
-    }
-    if (value.is_null()) return false;
+inline bool check_json(const nlohmann::json &j,
+  const std::vector<std::string> &keys, const std::vector<JSONTypes> &types) {
+    if(keys.size()!=types.size()) return false;
+    for (index i = 0; i < asSigned(keys.size()); i++) {
+      const std::string &key = keys[asUnsigned(i)];
+      if (!j.contains(key))
+        return false;
+      const nlohmann::json &value = j.at(key);
+      switch(types[asUnsigned(i)]){
+        case JSONTypes::STRING:if(!value.is_string()) return false; break;
+        case JSONTypes::NUMBER:if(!value.is_number()) return false; break;
+        case JSONTypes::OBJECT:if(!value.is_object()) return false; break;
+        case JSONTypes::ARRAY:if(!value.is_array()) return false; break;
+        case JSONTypes::BOOLEAN:if(!value.is_boolean()) return false; break;
+      }
+      if(value.is_null()) return false;
   }
   return true;
 }
