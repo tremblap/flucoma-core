@@ -260,7 +260,7 @@ auto constexpr NRTVoiceAllocatorParams =
         BufferParam("magOut", "Voice Magnitudes Buffer"),
         BufferParam("voiceState", "Voice State"));
 
-using NRTVoiceAllocator = NRTStreamAdaptor<voiceallocator::VoiceAllocatorClient,
+using NRTVoiceAllocator = NRTDoubleControlAdaptor<voiceallocator::VoiceAllocatorClient,
                                            decltype(NRTVoiceAllocatorParams),
                                            NRTVoiceAllocatorParams, 2, 3>;
 

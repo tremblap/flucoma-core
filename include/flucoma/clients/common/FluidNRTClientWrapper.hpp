@@ -126,11 +126,13 @@ struct AddPadding
   static constexpr bool HasFFT =
       impl::FilterTupleIndices<IsFFTParam, Types, Index>::type::size() > 0;
   static constexpr bool HasControlOut = IsControlOut<RTClient>::value;
-  //  static constexpr size_t value = HasControlOut? 2 : 1;
+    static constexpr bool HasControlIn = isControlIn<RTClient>;
 
+    
   static constexpr size_t value = HasFFT && HasControlOut    ? 2
                                   : HasFFT && !HasControlOut ? 1
-//                                  : !HasFFT && HasControlOut ? 3 //this has to differentiate loudness to all other nonfft in cases
+                                  : !HasFFT && HasControlOut ? 3 //this has to differentiate loudness to all other nonfft in cases
+//    : HasControlIn && HasControlOut ? 0 //this to catch control in and out (fragile as it relies on execution order to not give 3)
                                                              : 0;
 
 
@@ -546,6 +548,7 @@ struct Streaming
     return {};
   }
 };
+
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 template <typename HostMatrix, typename HostVectorView>
 struct StreamingControl
@@ -662,6 +665,93 @@ struct StreamingControl
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 template <typename HostMatrix, typename HostVectorView>
+struct DoubleControl
+{
+  template <typename Client, typename InputList, typename OutputList>
+  static Result process(Client& client, InputList& inputBuffers,
+                        OutputList& outputBuffers, index nFrames, index nChans,
+                        std::pair<index, index> userPadding, FluidContext& c)
+  {
+    // To account for process latency we need to copy the buffers with padding
+    std::vector<HostMatrix> outputData;
+    std::vector<HostMatrix> inputData;
+    index VectorSize = c.hostVectorSize(); // todo sort this aht
+    outputData.reserve(outputBuffers.size());
+    inputData.reserve(inputBuffers.size());
+
+      index startPadding = client.latency() + userPadding.first;
+      index totalPadding = startPadding + userPadding.first;
+
+    // store a whole multiple of VectorSize's worth of data to get padding at
+    // far end
+    index nHops = static_cast<index>(
+        std::ceil(double(nFrames + totalPadding) / VectorSize));
+
+    std::fill_n(std::back_inserter(outputData), outputBuffers.size(),
+                HostMatrix(nChans, VectorSize * nHops));
+    std::fill_n(std::back_inserter(inputData), inputBuffers.size(),
+                HostMatrix(nChans, VectorSize * nHops));
+
+    double sampleRate{0};
+
+    // copy input data
+    for (index i = 0; i < nChans; ++i)
+    {
+      for (index j = 0; j < asSigned(inputBuffers.size()); ++j)
+      {
+        BufferAdaptor::ReadAccess thisInput(inputBuffers[asUnsigned(j)].buffer);
+        inputData[asUnsigned(j)].row(i)(Slice(userPadding.first, nFrames)) <<=
+            thisInput.samps(inputBuffers[asUnsigned(j)].startFrame, nFrames,
+                            inputBuffers[asUnsigned(j)].startChan + i);
+        if (i == 0 && j == 0) sampleRate = thisInput.sampleRate();
+      }
+    }
+
+    std::vector<HostVectorView> inputs(inputBuffers.size(), {nullptr, 0, 0});
+    std::vector<HostVectorView> outputs(outputBuffers.size(), {nullptr, 0, 0});
+    //    inputs.reserve(inputBuffers.size());
+
+    for (index i = 0; i < nChans; ++i)
+    {
+      if (c.task())
+        c.task()->iterationUpdate(static_cast<double>(i),
+                                  static_cast<double>(nChans));
+
+      client.reset(c);
+
+      for (index j = 0; j < nHops; ++j)
+      {
+        for (std::size_t k = 0; k < inputBuffers.size(); ++k)
+          inputs[k] = inputData[k].row(i)(Slice(j * VectorSize, VectorSize));
+        for (std::size_t k = 0; k < outputBuffers.size(); ++k)
+          outputs[k] = outputData[k].row(i)(Slice(j * VectorSize, VectorSize));
+        client.process(inputs, outputs, c);
+
+        if (c.task() &&
+            !c.task()->processUpdate(static_cast<double>(j + 1 + (nHops * i)),
+                                     static_cast<double>(nHops * nChans)))
+          break;
+      }
+    }
+
+    for (index i = 0; i < asSigned(outputBuffers.size()); ++i)
+    {
+      if (!outputBuffers[asUnsigned(i)]) continue;
+      BufferAdaptor::Access thisOutput(outputBuffers[asUnsigned(i)]);
+      Result                r = thisOutput.resize(nFrames, nChans, sampleRate);
+      if (!r.ok()) return r;
+      for (index j = 0; j < nChans; ++j)
+        thisOutput.samps(j) <<=
+            outputData[asUnsigned(i)].row(j)(Slice(startPadding, nFrames));
+    }
+
+    return {};
+  }
+};
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////
+template <typename HostMatrix, typename HostVectorView>
 struct Slicing
 {
   template <typename Client, typename InputList, typename OutputList>
@@ -740,6 +830,10 @@ using NRTControlAdaptor =
     impl::NRTClientWrapper<impl::StreamingControl, RTClient, Params, PD, Ins,
                            Outs>;
 
+template <class RTClient, typename Params, Params& PD, index Ins, index Outs>
+using NRTDoubleControlAdaptor =
+    impl::NRTClientWrapper<impl::DoubleControl, RTClient, Params, PD, Ins,
+                           Outs>;
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
 
