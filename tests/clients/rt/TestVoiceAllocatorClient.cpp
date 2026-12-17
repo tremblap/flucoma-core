@@ -259,7 +259,10 @@ TEST_CASE("VoiceAllocator waits minTrackLen frames before voicing a partial, "
           "[VoiceAllocator]")
 {
   VoiceAllocatorHarness voices(2);
+  CHECK(voices.client().latency() == 0);
   voices.set<va::kMinTrackLen>(3);
+  // the delay below, in frames, which BufVoiceAllocator compensates for
+  CHECK(voices.client().latency() == 2);
 
   auto glide = [](int frame) { return 500.0 + 10 * frame; };
 

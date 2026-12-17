@@ -685,9 +685,11 @@ struct StreamingControl
 // control vector. Each selected input frame is one call to client.process():
 // input k is the selected channels of frame t of input buffer k, and output k
 // is written to frame t of output buffer k, as controlChannelsOut().size
-// channels. Frames map 1:1, so outputs keep the input's sample rate, and
-// nothing is padded or latency-compensated: control input has no window, and
-// control clients report no latency.
+// channels. Frames map 1:1, so outputs keep the input's sample rate. Control
+// input has no window, so there is no user padding, but latency() counts
+// frames here: as the other adaptors do with samples, the client runs that
+// many empty frames past the end, and its first latency() output frames are
+// dropped, so that output frame t matches input frame t.
 template <typename HostMatrix, typename HostVectorView>
 struct DoubleControl
 {
@@ -700,7 +702,11 @@ struct DoubleControl
     assert(asSigned(inputBuffers.size()) == client.controlChannelsIn());
     assert(asSigned(outputBuffers.size()) == client.controlChannelsOut().count);
 
-    // one row per frame, so each row is the control vector for that frame
+    index latency = client.latency();
+    index nPadded = nFrames + latency;
+
+    // one row per frame, so each row is the control vector for that frame;
+    // the rows past nFrames stay zero, i.e. empty frames
     std::vector<HostMatrix> inputData;
     inputData.reserve(inputBuffers.size());
     double sampleRate{0};
@@ -708,9 +714,9 @@ struct DoubleControl
     {
       BufferAdaptor::ReadAccess thisInput(in.buffer);
       if (inputData.empty()) sampleRate = thisInput.sampleRate();
-      inputData.emplace_back(nFrames, nChans);
+      inputData.emplace_back(nPadded, nChans);
       for (index i = 0; i < nChans; ++i)
-        inputData.back().col(i) <<=
+        inputData.back().col(i)(Slice(0, nFrames)) <<=
             thisInput.samps(in.startFrame, nFrames, in.startChan + i);
     }
 
@@ -720,14 +726,14 @@ struct DoubleControl
     // sized by the maximum, as the client may change its size as it processes
     index                   maxOut = outputSize(client.maxControlChannelsOut());
     std::vector<HostMatrix> outputData(outputBuffers.size(),
-                                       HostMatrix(nFrames, maxOut));
+                                       HostMatrix(nPadded, maxOut));
 
     std::vector<HostVectorView> inputs(inputBuffers.size(), {nullptr, 0, 0});
     std::vector<HostVectorView> outputs(outputBuffers.size(), {nullptr, 0, 0});
 
     client.reset(c);
 
-    for (index t = 0; t < nFrames; ++t)
+    for (index t = 0; t < nPadded; ++t)
     {
       for (std::size_t k = 0; k < inputs.size(); ++k)
         inputs[k] = inputData[k].row(t);
@@ -737,7 +743,7 @@ struct DoubleControl
       client.process(inputs, outputs, c);
 
       if (c.task() && !c.task()->processUpdate(static_cast<double>(t + 1),
-                                               static_cast<double>(nFrames)))
+                                               static_cast<double>(nPadded)))
         break;
     }
 
@@ -751,7 +757,7 @@ struct DoubleControl
       Result                r = thisOutput.resize(nFrames, nOut, sampleRate);
       if (!r.ok()) return r;
       for (index i = 0; i < nOut; ++i)
-        thisOutput.samps(i) <<= outputData[k].col(i);
+        thisOutput.samps(i) <<= outputData[k].col(i)(Slice(latency, nFrames));
     }
 
     return {};

@@ -6,6 +6,7 @@
 #include <flucoma/clients/rt/VoiceAllocatorClient.hpp>
 #include <flucoma/data/FluidTensor.hpp>
 #include <algorithm>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -36,7 +37,7 @@ constexpr size_t kFreqOut = 10, kMagOut = 11, kStateOut = 12;
 template <size_t N>
 constexpr size_t RT = NRTVoiceAllocator::ParamOffset + N;
 
-constexpr double kFree = 0, kAttack = 1, kSustain = 2;
+constexpr double kFree = 0, kAttack = 1, kSustain = 2, kRelease = 3;
 
 // the control rate of a BufSineFeature analysis with a hop of 512
 constexpr double kSampleRate = 44100.0 / 512;
@@ -216,6 +217,16 @@ Voices realTime(const Score& score, fluid::index nChans, const Settings& s)
   return result;
 }
 
+// Each channel from the given frame on
+Voices fromFrame(Voices v, size_t first)
+{
+  for (Channels* c : {&v.freqs, &v.mags, &v.states})
+    for (auto& values : *c)
+      values.erase(values.begin(),
+                   values.begin() + static_cast<std::ptrdiff_t>(first));
+  return v;
+}
+
 // Partials that start, stop, glide, outnumber three voices for a while, and
 // one ending in the frame another starts. Channel order isn't frequency order.
 Score busyScore()
@@ -310,8 +321,8 @@ TEST_CASE("BufVoiceAllocator writes one frame per input frame and one channel "
   CHECK(voices.states[3] == std::vector<float>(6, kFree));
 }
 
-TEST_CASE("BufVoiceAllocator gives the same voices as the real-time client fed "
-          "one frame at a time",
+TEST_CASE("BufVoiceAllocator gives the real-time client's voices, without its "
+          "minTrackLen - 1 frame delay",
           "[BufVoiceAllocator]")
 {
   Settings s;
@@ -327,7 +338,13 @@ TEST_CASE("BufVoiceAllocator gives the same voices as the real-time client fed "
   bufVoices.setInputs(toBuffers(score, kBusyChans));
   REQUIRE(bufVoices.process().ok());
 
-  auto expected = realTime(score, kBusyChans, s);
+  // the real-time client voices each partial minTrackLen - 1 frames late, so
+  // it gets that many empty frames past the end, and is read from that many
+  // frames in
+  auto  delay = static_cast<size_t>(s.minTrackLen - 1);
+  Score flushed = score;
+  flushed.resize(score.size() + delay);
+  auto expected = fromFrame(realTime(flushed, kBusyChans, s), delay);
   auto actual = bufVoices.voices();
   CHECK(actual.freqs == expected.freqs);
   CHECK(actual.mags == expected.mags);
@@ -336,6 +353,47 @@ TEST_CASE("BufVoiceAllocator gives the same voices as the real-time client fed "
   // and the score is busy enough to need all of the voices
   for (auto& voiceStates : actual.states)
     CHECK(std::count(voiceStates.begin(), voiceStates.end(), kAttack) > 0);
+}
+
+TEST_CASE("BufVoiceAllocator voices each partial from its first frame to its "
+          "last, whatever minTrackLen",
+          "[BufVoiceAllocator]")
+{
+  // 220 Hz throughout, 440 Hz in frames 3 to 6, and 1000 Hz and 3000 Hz in
+  // one frame each, the second in the last frame
+  Score score(10);
+  for (size_t t = 0; t < score.size(); ++t)
+  {
+    score[t].push_back({220, 0.5f});
+    if (t >= 3 && t <= 6) score[t].push_back({440, 0.5f});
+    if (t == 5) score[t].push_back({1000, 0.5f});
+    if (t == 9) score[t].push_back({3000, 0.5f});
+  }
+
+  Settings s;
+  s.numVoices = 3;
+  s.minTrackLen = GENERATE(2, 3, 4);
+  INFO("minTrackLen " << s.minTrackLen);
+
+  BufVoiceAllocatorHarness bufVoices;
+  bufVoices.configure(s);
+  bufVoices.setInputs(toBuffers(score, 3));
+  REQUIRE(bufVoices.process().ok());
+  auto voices = bufVoices.voices();
+
+  std::vector<float> wholeBuffer(10, kSustain), frames3To6(10, kFree);
+  wholeBuffer[0] = kAttack;
+  frames3To6[3] = kAttack;
+  frames3To6[4] = frames3To6[5] = frames3To6[6] = kSustain;
+  frames3To6[7] = kRelease;
+  CHECK(voices.states[0] == wholeBuffer);
+  CHECK(voices.freqs[0] == std::vector<float>(10, 220));
+  CHECK(voices.states[1] == frames3To6);
+  CHECK(voices.freqs[1][3] == 440);
+  CHECK(voices.freqs[1][6] == 440);
+  // a single frame is shorter than minTrackLen, so it gets no voice, and the
+  // frames past the end of the buffer don't make the last one any longer
+  CHECK(voices.states[2] == std::vector<float>(10, kFree));
 }
 
 TEST_CASE("BufVoiceAllocator only reads the selected frames and channels",

@@ -247,7 +247,9 @@ public:
     return defineMessages(makeMessage("clear", &VoiceAllocatorClient::clear));
   }
 
-  index latency() const { return 0; }
+  // in frames (one per process() call): voices report each partial as it was
+  // minTrackLen - 1 frames ago
+  index latency() const { return get<kMinTrackLen>() - 1; }
 
 private:
     rt::queue<index>                           mFreeVoices;
