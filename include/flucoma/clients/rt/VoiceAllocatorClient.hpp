@@ -51,7 +51,7 @@ constexpr auto VoiceAllocatorParams = defineParameters(
 
 class VoiceAllocatorClient : public FluidBaseClient,
                              public ControlIn,
-                             ControlOut
+                             public ControlOut
 {
     template <typename T>
     using vector = rt::vector<T>;
@@ -64,12 +64,18 @@ public:
   using ParamSetViewType = ParameterSetView<ParamDescType>;
   std::reference_wrapper<ParamSetViewType> mParams;
 
-  void setParams(ParamSetViewType& p) { mParams = p; }
-
   template <size_t N>
   auto& get() const
   {
     return mParams.get().template get<N>();
+  }
+
+  void setParams(ParamSetViewType& p)
+  {
+    mParams = p;
+    // as in MFCC/SineFeature: NRT jobs arrive through here and size their
+    // outputs from maxControlChannelsOut() before calling process()
+    controlChannelsOut({3, get<kNVoices>(), get<kNVoices>().max()});
   }
 
   static constexpr auto& getParameterDescriptors()
@@ -99,12 +105,19 @@ public:
       while (!mFreeVoices.empty()) { mFreeVoices.pop(); }
       for (index i = 0; i < nVoices; ++i) { mFreeVoices.push(i); }
       mActiveVoiceData.resize(nVoices);
-      for (VoicePeak each : mActiveVoiceData) { each = { 0, 0, 0 }; }
+      for (VoicePeak& each : mActiveVoiceData)
+      {
+        each = {0, 0, 0, algorithm::VoiceState::kFreeState};
+      }
   }
-    
-    void reset(FluidContext& c) {
-        init(get<kNVoices>());
-    }
+
+  // only the NRT wrapper calls this: start each job from scratch, tracks
+  // included, so that the same buffers always give the same voices
+  void reset(FluidContext&)
+  {
+    mTracking.init();
+    init(get<kNVoices>());
+  }
 
   template <typename T>
   void process(std::vector<HostVector<T>>& input,
@@ -114,7 +127,8 @@ public:
 
     if (mSizeTracker.changed(nVoices))
     {
-      controlChannelsOut({4, nVoices}); //update the dynamic out size
+      controlChannelsOut(
+          {3, nVoices, get<kNVoices>().max()}); // update the dynamic out size
       init(nVoices);
     }
 

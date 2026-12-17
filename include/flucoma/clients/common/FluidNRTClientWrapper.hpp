@@ -117,6 +117,19 @@ struct IsControlOut<ClientWrapper<T>>
   constexpr static bool value{std::is_base_of<ControlOut, T>::value};
 };
 
+// Same as IsControlOut: AddPadding sees the bare client from makeNRTParams but
+// the ClientWrapper from NRTClientWrapper::userPadding, so both must agree
+template <typename T>
+struct IsControlIn
+{
+  constexpr static bool value = std::is_base_of<ControlIn, T>::value;
+};
+
+template <typename T>
+struct IsControlIn<ClientWrapper<T>>
+{
+  constexpr static bool value{std::is_base_of<ControlIn, T>::value};
+};
 
 template <class RTClient>
 struct AddPadding
@@ -126,14 +139,16 @@ struct AddPadding
   static constexpr bool HasFFT =
       impl::FilterTupleIndices<IsFFTParam, Types, Index>::type::size() > 0;
   static constexpr bool HasControlOut = IsControlOut<RTClient>::value;
-    static constexpr bool HasControlIn = isControlIn<RTClient>;
+  static constexpr bool HasControlIn = IsControlIn<RTClient>::value;
 
-    
-  static constexpr size_t value = HasFFT && HasControlOut    ? 2
-                                  : HasFFT && !HasControlOut ? 1
-                                  : !HasFFT && HasControlOut ? 3 //this has to differentiate loudness to all other nonfft in cases
-//    : HasControlIn && HasControlOut ? 0 //this to catch control in and out (fragile as it relies on execution order to not give 3)
-                                                             : 0;
+  // control-rate input has no analysis window, so never pad it (checked first
+  // so that control in + control out doesn't fall into the Loudness case)
+  static constexpr size_t value =
+      HasControlIn               ? 0
+      : HasFFT && HasControlOut  ? 2
+      : HasFFT && !HasControlOut ? 1
+      : HasControlOut            ? 3 // Loudness: audio in, control out, no FFT
+                                 : 0;
 
 
   //  static constexpr size_t value = std::conditional_t<HasFFT,
@@ -664,85 +679,79 @@ struct StreamingControl
 
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////
+// Control in -> control out (e.g. VoiceAllocator).
+// Buffers use the layout the Buf* analysers write their features in: one
+// buffer frame per control frame (time), one channel per element of the
+// control vector. Each selected input frame is one call to client.process():
+// input k is the selected channels of frame t of input buffer k, and output k
+// is written to frame t of output buffer k, as controlChannelsOut().size
+// channels. Frames map 1:1, so outputs keep the input's sample rate, and
+// nothing is padded or latency-compensated: control input has no window, and
+// control clients report no latency.
 template <typename HostMatrix, typename HostVectorView>
 struct DoubleControl
 {
   template <typename Client, typename InputList, typename OutputList>
   static Result process(Client& client, InputList& inputBuffers,
                         OutputList& outputBuffers, index nFrames, index nChans,
-                        std::pair<index, index> userPadding, FluidContext& c)
+                        std::pair<index, index> /*userPadding*/,
+                        FluidContext& c)
   {
-    // To account for process latency we need to copy the buffers with padding
-    std::vector<HostMatrix> outputData;
+    assert(asSigned(inputBuffers.size()) == client.controlChannelsIn());
+    assert(asSigned(outputBuffers.size()) == client.controlChannelsOut().count);
+
+    // one row per frame, so each row is the control vector for that frame
     std::vector<HostMatrix> inputData;
-    index VectorSize = c.hostVectorSize(); // todo sort this aht
-    outputData.reserve(outputBuffers.size());
     inputData.reserve(inputBuffers.size());
-
-      index startPadding = client.latency() + userPadding.first;
-      index totalPadding = startPadding + userPadding.first;
-
-    // store a whole multiple of VectorSize's worth of data to get padding at
-    // far end
-    index nHops = static_cast<index>(
-        std::ceil(double(nFrames + totalPadding) / VectorSize));
-
-    std::fill_n(std::back_inserter(outputData), outputBuffers.size(),
-                HostMatrix(nChans, VectorSize * nHops));
-    std::fill_n(std::back_inserter(inputData), inputBuffers.size(),
-                HostMatrix(nChans, VectorSize * nHops));
-
     double sampleRate{0};
-
-    // copy input data
-    for (index i = 0; i < nChans; ++i)
+    for (auto& in : inputBuffers)
     {
-      for (index j = 0; j < asSigned(inputBuffers.size()); ++j)
-      {
-        BufferAdaptor::ReadAccess thisInput(inputBuffers[asUnsigned(j)].buffer);
-        inputData[asUnsigned(j)].row(i)(Slice(userPadding.first, nFrames)) <<=
-            thisInput.samps(inputBuffers[asUnsigned(j)].startFrame, nFrames,
-                            inputBuffers[asUnsigned(j)].startChan + i);
-        if (i == 0 && j == 0) sampleRate = thisInput.sampleRate();
-      }
+      BufferAdaptor::ReadAccess thisInput(in.buffer);
+      if (inputData.empty()) sampleRate = thisInput.sampleRate();
+      inputData.emplace_back(nFrames, nChans);
+      for (index i = 0; i < nChans; ++i)
+        inputData.back().col(i) <<=
+            thisInput.samps(in.startFrame, nFrames, in.startChan + i);
     }
+
+    // a negative size means the output follows the input's size
+    auto outputSize = [nChans](index size) { return size < 0 ? nChans : size; };
+
+    // sized by the maximum, as the client may change its size as it processes
+    index                   maxOut = outputSize(client.maxControlChannelsOut());
+    std::vector<HostMatrix> outputData(outputBuffers.size(),
+                                       HostMatrix(nFrames, maxOut));
 
     std::vector<HostVectorView> inputs(inputBuffers.size(), {nullptr, 0, 0});
     std::vector<HostVectorView> outputs(outputBuffers.size(), {nullptr, 0, 0});
-    //    inputs.reserve(inputBuffers.size());
 
-    for (index i = 0; i < nChans; ++i)
+    client.reset(c);
+
+    for (index t = 0; t < nFrames; ++t)
     {
-      if (c.task())
-        c.task()->iterationUpdate(static_cast<double>(i),
-                                  static_cast<double>(nChans));
+      for (std::size_t k = 0; k < inputs.size(); ++k)
+        inputs[k] = inputData[k].row(t);
+      for (std::size_t k = 0; k < outputs.size(); ++k)
+        outputs[k] = outputData[k].row(t);
 
-      client.reset(c);
+      client.process(inputs, outputs, c);
 
-      for (index j = 0; j < nHops; ++j)
-      {
-        for (std::size_t k = 0; k < inputBuffers.size(); ++k)
-          inputs[k] = inputData[k].row(i)(Slice(j * VectorSize, VectorSize));
-        for (std::size_t k = 0; k < outputBuffers.size(); ++k)
-          outputs[k] = outputData[k].row(i)(Slice(j * VectorSize, VectorSize));
-        client.process(inputs, outputs, c);
-
-        if (c.task() &&
-            !c.task()->processUpdate(static_cast<double>(j + 1 + (nHops * i)),
-                                     static_cast<double>(nHops * nChans)))
-          break;
-      }
+      if (c.task() && !c.task()->processUpdate(static_cast<double>(t + 1),
+                                               static_cast<double>(nFrames)))
+        break;
     }
 
-    for (index i = 0; i < asSigned(outputBuffers.size()); ++i)
+    index nOut = outputSize(client.controlChannelsOut().size);
+    assert(nOut <= maxOut);
+
+    for (std::size_t k = 0; k < outputBuffers.size(); ++k)
     {
-      if (!outputBuffers[asUnsigned(i)]) continue;
-      BufferAdaptor::Access thisOutput(outputBuffers[asUnsigned(i)]);
-      Result                r = thisOutput.resize(nFrames, nChans, sampleRate);
+      if (!outputBuffers[k]) continue;
+      BufferAdaptor::Access thisOutput(outputBuffers[k]);
+      Result                r = thisOutput.resize(nFrames, nOut, sampleRate);
       if (!r.ok()) return r;
-      for (index j = 0; j < nChans; ++j)
-        thisOutput.samps(j) <<=
-            outputData[asUnsigned(i)].row(j)(Slice(startPadding, nFrames));
+      for (index i = 0; i < nOut; ++i)
+        thisOutput.samps(i) <<= outputData[k].col(i);
     }
 
     return {};
