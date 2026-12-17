@@ -103,6 +103,9 @@ add_test_executable(TestFluidDataSet data/TestFluidDataSet.cpp)
 add_test_executable(TestFluidSource clients/common/TestFluidSource.cpp)
 add_test_executable(TestFluidSink clients/common/TestFluidSink.cpp)
 add_test_executable(TestBufferedProcess clients/common/TestBufferedProcess.cpp)
+add_test_executable(TestRunningStatsClient clients/rt/TestRunningStatsClient.cpp)
+add_test_executable(TestVoiceAllocatorClient clients/rt/TestVoiceAllocatorClient.cpp)
+add_test_executable(TestBufVoiceAllocatorClient clients/nrt/TestBufVoiceAllocatorClient.cpp)
 
 add_test_executable(TestNoveltySeg 
   algorithms/public/TestNoveltySegmentation.cpp
@@ -158,6 +161,9 @@ catch_discover_tests(TestTransientSlice WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestFluidSource WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestFluidSink WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestBufferedProcess WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+catch_discover_tests(TestRunningStatsClient WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+catch_discover_tests(TestVoiceAllocatorClient WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+catch_discover_tests(TestBufVoiceAllocatorClient WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 catch_discover_tests(TestMLP WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestKMeans WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
