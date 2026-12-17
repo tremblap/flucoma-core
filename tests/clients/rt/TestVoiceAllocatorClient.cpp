@@ -315,3 +315,36 @@ TEST_CASE("VoiceAllocator frees and zeroes every voice on clear",
   CHECK(out.freqs == Frame{0, 0, 0});
   CHECK(out.mags == Frame{0, 0, 0});
 }
+
+TEST_CASE("VoiceAllocator starts tracking over on clear, as a new one would",
+          "[VoiceAllocator]")
+{
+  VoiceAllocatorHarness voices(2);
+  voices.set<va::kMinTrackLen>(3);
+  for (int frame = 0; frame < 5; ++frame)
+    voices.process({{220, 0.5}, {440, 0.5}});
+  REQUIRE(voices.process({{220, 0.5}, {440, 0.5}}).states ==
+          Frame{kSustain, kSustain});
+
+  voices.clear();
+
+  VoiceAllocatorHarness fresh(2);
+  fresh.set<va::kMinTrackLen>(3);
+
+  for (int frame = 0; frame < 10; ++frame)
+  {
+    std::vector<Peak> peaks{{220, 0.5}, {440, 0.5}};
+    if (frame >= 4 && frame < 8) peaks.push_back({110, 0.5});
+    auto out = voices.process(peaks);
+    auto expected = fresh.process(peaks);
+
+    INFO("frame " << frame);
+    // the partials still sounding are new tracks again, so they wait
+    // minTrackLen - 1 frames for a voice instead of re-attacking at once
+    if (frame < 2) CHECK(out.states == Frame{kFree, kFree});
+    if (frame == 2) CHECK(out.states == Frame{kAttack, kAttack});
+    CHECK(out.states == expected.states);
+    CHECK(out.freqs == expected.freqs);
+    CHECK(out.mags == expected.mags);
+  }
+}

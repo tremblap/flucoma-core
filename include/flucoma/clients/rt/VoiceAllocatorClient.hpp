@@ -111,13 +111,9 @@ public:
       }
   }
 
-  // only the NRT wrapper calls this: start each job from scratch, tracks
-  // included, so that the same buffers always give the same voices
-  void reset(FluidContext&)
-  {
-    mTracking.init();
-    init(get<kNVoices>());
-  }
+  // only the NRT wrapper calls this: start each job from scratch, as clear
+  // does, so that the same buffers always give the same voices
+  void reset(FluidContext&) { clear(); }
 
   template <typename T>
   void process(std::vector<HostVector<T>>& input,
@@ -237,8 +233,11 @@ public:
       return mActiveVoiceData;
   }
 
+  // back to the state of a new client, tracks included: partials still
+  // sounding are born again, so they wait minTrackLen frames for a voice
   MessageResult<void> clear()
   {
+    mTracking.init();
     init(get<kNVoices>());
     return {};
   }
