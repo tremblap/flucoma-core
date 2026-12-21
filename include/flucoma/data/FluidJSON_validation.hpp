@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <string>
 #include <type_traits>
@@ -210,49 +211,86 @@ inline bool check_json(const nlohmann::json& j, const KDTree&)
                             JSONTypes::ARRAY});
 }
 
-inline bool check_json(const nlohmann::json& j, const KMeans&)
+// The JSON of a KMeans or SKMeans, as to_json writes it: "rows" means of
+// "cols" values in "means". Their values may be none, as those of a model
+// fitted to points of no values are. An unfitted model, which has no means,
+// writes "means" as null: it loads as an unfitted model.
+inline bool checkMeansJSON(const nlohmann::json& j)
 {
-  return fluid::check_json(
-      j, {"rows", "cols", "means"},
-      {JSONTypes::NUMBER, JSONTypes::NUMBER, JSONTypes::ARRAY});
+  using fluid::impl::isIndexJSON, fluid::impl::isMatrixJSON;
+  if (!j.contains("rows") || !j.contains("cols") || !j.contains("means") ||
+      !isIndexJSON(j.at("rows")) || !isIndexJSON(j.at("cols")))
+    return false;
+  return isMatrixJSON<double>(j.at("means"), j.at("rows").get<index>(),
+                              j.at("cols").get<index>());
 }
 
+inline bool check_json(const nlohmann::json& j, const KMeans&)
+{ return checkMeansJSON(j); }
+
 inline bool check_json(const nlohmann::json& j, const SKMeans&)
+{ return checkMeansJSON(j); }
+
+// The JSON of a scaler, as to_json writes it: "cols", a whole number, and in
+// each of the given keys a vector of "cols" values, and in each of the other
+// given keys a number. An unfitted scaler has no values, and writes "cols" as
+// 0: it loads as an unfitted scaler.
+inline bool checkScalerJSON(const nlohmann::json&              j,
+                            std::initializer_list<const char*> vectors,
+                            std::initializer_list<const char*> numbers)
 {
-  return fluid::check_json(
-      j, {"rows", "cols", "means"},
-      {JSONTypes::NUMBER, JSONTypes::NUMBER, JSONTypes::ARRAY});
+  using fluid::impl::isIndexJSON, fluid::impl::isPointJSON;
+  if (!j.contains("cols") || !isIndexJSON(j.at("cols"))) return false;
+  index cols = j.at("cols").get<index>();
+  return std::all_of(vectors.begin(), vectors.end(),
+                     [&j, cols](const char* key) {
+                       return j.contains(key) &&
+                              isPointJSON<double>(j.at(key), cols);
+                     }) &&
+         std::all_of(numbers.begin(), numbers.end(), [&j](const char* key) {
+           return j.contains(key) && j.at(key).is_number();
+         });
 }
 
 inline bool check_json(const nlohmann::json& j, const Normalization&)
-{
-  return fluid::check_json(j, {"cols", "data_min", "data_max", "min", "max"},
-                           {JSONTypes::NUMBER, JSONTypes::ARRAY,
-                            JSONTypes::ARRAY, JSONTypes::NUMBER,
-                            JSONTypes::NUMBER});
-}
+{ return checkScalerJSON(j, {"data_min", "data_max"}, {"min", "max"}); }
 
 inline bool check_json(const nlohmann::json& j, const RobustScaling&)
 {
-  return fluid::check_json(
-      j, {"cols", "median", "range", "data_low", "data_high", "low", "high"},
-      {JSONTypes::NUMBER, JSONTypes::ARRAY, JSONTypes::ARRAY, JSONTypes::ARRAY,
-       JSONTypes::ARRAY, JSONTypes::NUMBER, JSONTypes::NUMBER});
+  return checkScalerJSON(j, {"median", "range", "data_low", "data_high"},
+                         {"low", "high"});
 }
 
 inline bool check_json(const nlohmann::json& j, const Standardization&)
-{
-  return fluid::check_json(
-      j, {"cols", "mean", "std"},
-      {JSONTypes::NUMBER, JSONTypes::ARRAY, JSONTypes::ARRAY});
-}
+{ return checkScalerJSON(j, {"mean", "std"}, {}); }
 
+// A PCA's JSON, as to_json writes it: "bases", "rows" vectors of "cols"
+// values, for the "rows" values of the points it was fitted to and its "cols"
+// components, of which there are at most as many as values, their singular
+// "values", and the points' "mean". "numpoints", the number of points, is
+// missing from files that earlier versions wrote. An unfitted PCA writes
+// "rows" as 0 and "bases" as null: it loads as an unfitted PCA, whatever its
+// "numpoints", which earlier versions left uninitialized.
 inline bool check_json(const nlohmann::json& j, const PCA&)
 {
-  return fluid::check_json(j, {"rows", "cols", "bases", "values", "mean"},
-                           {JSONTypes::NUMBER, JSONTypes::NUMBER,
-                            JSONTypes::ARRAY, JSONTypes::ARRAY,
-                            JSONTypes::ARRAY});
+  using fluid::impl::isEmptyJSON, fluid::impl::isIndexJSON,
+      fluid::impl::isMatrixJSON, fluid::impl::isPointJSON;
+  if (!j.contains("rows") || !j.contains("cols") || !j.contains("bases") ||
+      !j.contains("values") || !j.contains("mean") ||
+      !isIndexJSON(j.at("rows")) || !isIndexJSON(j.at("cols")))
+    return false;
+  index rows = j.at("rows").get<index>();
+  index cols = j.at("cols").get<index>();
+  if (rows == 0)
+    return isEmptyJSON(j.at("bases")) && isEmptyJSON(j.at("values")) &&
+           isEmptyJSON(j.at("mean"));
+  if (j.contains("numpoints") &&
+      (!isIndexJSON(j.at("numpoints")) || j.at("numpoints").get<index>() < 1))
+    return false;
+  return cols >= 1 && cols <= rows &&
+         isMatrixJSON<double>(j.at("bases"), rows, cols) &&
+         isPointJSON<double>(j.at("values"), cols) &&
+         isPointJSON<double>(j.at("mean"), rows);
 }
 
 inline bool check_json(const nlohmann::json& j, const LabelSetEncoder&)

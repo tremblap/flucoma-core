@@ -149,6 +149,11 @@ inline void to_json(nlohmann::json &j, const KMeans &kmeans) {
 
 inline void from_json(const nlohmann::json &j, KMeans &kmeans) {
   index rows = j.at("rows").get<index>();
+  if (rows == 0) // an unfitted model, see checkMeansJSON()
+  {
+    kmeans = KMeans();
+    return;
+  }
   index cols = j.at("cols").get<index>();
   RealMatrix means(rows, cols);
   j.at("means").get_to(means);
@@ -166,6 +171,11 @@ inline void to_json(nlohmann::json &j, const SKMeans &skmeans) {
 
 inline void from_json(const nlohmann::json &j, SKMeans &skmeans) {
   index rows = j.at("rows").get<index>();
+  if (rows == 0) // an unfitted model, see checkMeansJSON()
+  {
+    skmeans = SKMeans();
+    return;
+  }
   index cols = j.at("cols").get<index>();
   RealMatrix means(rows, cols);
   j.at("means").get_to(means);
@@ -188,6 +198,11 @@ inline void to_json(nlohmann::json &j, const Normalization &normalization) {
 
 inline void from_json(const nlohmann::json &j, Normalization &normalization) {
   index cols = j.at("cols").get<index>();
+  if (cols == 0) // an unfitted scaler, see checkScalerJSON()
+  {
+    normalization = Normalization();
+    return;
+  }
   RealVector dataMin(cols);
   RealVector dataMax(cols);
   j.at("data_min").get_to(dataMin);
@@ -218,6 +233,11 @@ inline void to_json(nlohmann::json &j, const RobustScaling &robustScaling) {
 
 inline void from_json(const nlohmann::json &j, RobustScaling &robustScaling) {
   index cols = j.at("cols").get<index>();
+  if (cols == 0) // an unfitted scaler, see checkScalerJSON()
+  {
+    robustScaling = RobustScaling();
+    return;
+  }
   RealVector median(cols);
   RealVector range(cols);
   RealVector dataLow(cols);
@@ -244,6 +264,11 @@ inline void to_json(nlohmann::json &j, const Standardization &standardization) {
 
 inline void from_json(const nlohmann::json &j, Standardization &standardization) {
   index cols = j.at("cols").get<index>();
+  if (cols == 0) // an unfitted scaler, see checkScalerJSON()
+  {
+    standardization = Standardization();
+    return;
+  }
   RealVector mean(cols);
   RealVector std(cols);
   j.at("mean").get_to(mean);
@@ -273,6 +298,11 @@ inline void to_json(nlohmann::json &j, const PCA &pca) {
 inline void from_json(const nlohmann::json &j, PCA &pca) {
 
   index rows = j.at("rows").get<index>();
+  if (rows == 0) // an unfitted PCA, see check_json()
+  {
+    pca = PCA();
+    return;
+  }
   index cols = j.at("cols").get<index>();
   index numPoints = 2;// default for backwards compatibility
 
