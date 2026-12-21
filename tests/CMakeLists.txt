@@ -105,6 +105,7 @@ add_test_executable(TestFluidJSONKMeans data/TestFluidJSONKMeans.cpp)
 add_test_executable(TestFluidJSONScalers data/TestFluidJSONScalers.cpp)
 add_test_executable(TestFluidJSONPCA data/TestFluidJSONPCA.cpp)
 add_test_executable(TestFluidSource clients/common/TestFluidSource.cpp)
+add_test_executable(TestKDTreeClient clients/nrt/TestKDTreeClient.cpp)
 add_test_executable(TestFluidSink clients/common/TestFluidSink.cpp)
 add_test_executable(TestBufferedProcess clients/common/TestBufferedProcess.cpp)
 
@@ -165,6 +166,7 @@ catch_discover_tests(TestEnvelopeGate WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestTransientSlice WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 catch_discover_tests(TestFluidSource WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
+catch_discover_tests(TestKDTreeClient WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestFluidSink WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 catch_discover_tests(TestBufferedProcess WORKING_DIRECTORY "${CMAKE_BINARY_DIR}")
 
