@@ -30,16 +30,12 @@ struct Peak
 };
 
 struct Voices
-{
-  std::vector<double> freqs, mags, states;
-};
+{ std::vector<double> freqs, mags, states; };
 
 using Frame = std::vector<double>;
 
 FluidTensorView<double, 1> view(Frame& v)
-{
-  return {v.data(), 0, static_cast<fluid::index>(v.size())};
-}
+{ return {v.data(), 0, static_cast<fluid::index>(v.size())}; }
 
 // Drives the client the way hosts do: a frequency list and a magnitude list
 // in, padded with zeros to a fixed size, then frequency, magnitude and state
@@ -61,20 +57,14 @@ public:
 
   template <size_t N, typename T>
   void set(T value)
-  {
-    mParams.template set<N>(std::move(value), nullptr);
-  }
+  { mParams.template set<N>(std::move(value), nullptr); }
 
   template <size_t N>
   auto get() const
-  {
-    return mParams.template get<N>();
-  }
+  { return mParams.template get<N>(); }
 
   void setNumVoices(fluid::index n)
-  {
-    set<va::kNVoices>(LongRuntimeMaxParam(n, mMaxVoices));
-  }
+  { set<va::kNVoices>(LongRuntimeMaxParam(n, mMaxVoices)); }
 
   void clear() { mClient.template invoke<0>(mClient); }
 

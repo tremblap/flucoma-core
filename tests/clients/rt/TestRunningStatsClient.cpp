@@ -16,9 +16,7 @@ using fluid::client::RunningStatsClient;
 using Frame = std::vector<double>;
 
 FluidTensorView<double, 1> view(Frame& v)
-{
-  return {v.data(), 0, static_cast<fluid::index>(v.size())};
-}
+{ return {v.data(), 0, static_cast<fluid::index>(v.size())}; }
 
 // Drives the client the way hosts do: one list in, then the mean and the
 // standard deviation lists out, each as long as the list that came in
@@ -38,9 +36,7 @@ public:
   RunningStatsHarness& operator=(const RunningStatsHarness&) = delete;
 
   void setHistory(fluid::index history)
-  {
-    mParams.template set<0>(std::move(history), nullptr);
-  }
+  { mParams.template set<0>(std::move(history), nullptr); }
 
   void clear() { mClient.template invoke<0>(mClient); }
 

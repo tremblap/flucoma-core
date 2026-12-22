@@ -55,9 +55,7 @@ using Score = std::vector<std::vector<Peak>>;
 using Channels = std::vector<std::vector<float>>;
 
 struct Voices
-{
-  Channels freqs, mags, states;
-};
+{ Channels freqs, mags, states; };
 
 using Buffer = std::shared_ptr<MemoryBufferAdaptor>;
 
@@ -125,9 +123,7 @@ public:
 
   template <size_t N, typename T>
   void set(T value)
-  {
-    mJob.template set<N>(std::move(value), nullptr);
-  }
+  { mJob.template set<N>(std::move(value), nullptr); }
 
   void configure(const Settings& s)
   {
@@ -156,9 +152,7 @@ public:
   }
 
   Voices voices() const
-  {
-    return {channels(*mFreqOut), channels(*mMagOut), channels(*mStateOut)};
-  }
+  { return {channels(*mFreqOut), channels(*mMagOut), channels(*mStateOut)}; }
 
   const MemoryBufferAdaptor& freqOut() const { return *mFreqOut; }
   const MemoryBufferAdaptor& stateOut() const { return *mStateOut; }
@@ -249,9 +243,7 @@ constexpr fluid::index kBusyChans = 5;
 
 template <typename Desc, size_t... Is>
 std::vector<std::string> namesImpl(const Desc& d, std::index_sequence<Is...>)
-{
-  return {d.template get<Is>().name...};
-}
+{ return {d.template get<Is>().name...}; }
 
 template <typename Desc>
 std::vector<std::string> paramNames(const Desc& d)
@@ -262,9 +254,7 @@ std::vector<std::string> paramNames(const Desc& d)
 }
 
 bool contains(const std::vector<std::string>& names, const std::string& name)
-{
-  return std::find(names.begin(), names.end(), name) != names.end();
-}
+{ return std::find(names.begin(), names.end(), name) != names.end(); }
 
 } // namespace
 

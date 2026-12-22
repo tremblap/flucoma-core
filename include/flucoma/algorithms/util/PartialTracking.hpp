@@ -25,15 +25,13 @@ Capability through Linear Programming". Proceedings of DAFx-2018.
 namespace fluid {
 namespace algorithm {
 
-enum class VoiceState
-{
-    kFreeState,
-    kAttackState,
-    kSustainState,
-    kReleaseState,
-    kStolenState
+enum class VoiceState {
+  kFreeState,
+  kAttackState,
+  kSustainState,
+  kReleaseState,
+  kStolenState
 };
-
 struct SinePeak
 {
   double freq;
@@ -43,10 +41,10 @@ struct SinePeak
 
 struct VoicePeak
 {
-    double freq;
-    double logMag;
-    index voiceID;
-    VoiceState state;
+  double     freq;
+  double     logMag;
+  index      voiceID;
+  VoiceState state;
 };
 
 struct SineTrack
@@ -151,25 +149,27 @@ public:
     return sinePeaks;
   }
 
-  // todo - refactor this function with the one above
+  // TODO - refactor this function with the one above
   vector<VoicePeak> getActiveVoices(Allocator& alloc)
   {
-      vector<VoicePeak> voicePeaks(0, alloc);
-      index            latencyFrame = mCurrentFrame - mMinTrackLength;
-      if (latencyFrame < 0) return voicePeaks;
-      for (auto&& track : mTracks)
-      {
-          if (track.startFrame > latencyFrame) continue;
-          if (track.endFrame >= 0 && track.endFrame <= latencyFrame) continue;
-          if (track.endFrame >= 0 &&
-              track.endFrame - track.startFrame < mMinTrackLength)
-              continue;
-          voicePeaks.push_back({track.peaks[asUnsigned(latencyFrame - track.startFrame)].freq,
-                               pow(10, track.peaks[asUnsigned(latencyFrame - track.startFrame)].logMag / 20),
-                               track.trackId,
-                               VoiceState::kAttackState});
-      }
-      return voicePeaks;
+    vector<VoicePeak> voicePeaks(0, alloc);
+    index             latencyFrame = mCurrentFrame - mMinTrackLength;
+    if (latencyFrame < 0) return voicePeaks;
+    for (auto&& track : mTracks)
+    {
+      if (track.startFrame > latencyFrame) continue;
+      if (track.endFrame >= 0 && track.endFrame <= latencyFrame) continue;
+      if (track.endFrame >= 0 &&
+          track.endFrame - track.startFrame < mMinTrackLength)
+        continue;
+      voicePeaks.push_back(
+          {track.peaks[asUnsigned(latencyFrame - track.startFrame)].freq,
+           pow(10,
+               track.peaks[asUnsigned(latencyFrame - track.startFrame)].logMag /
+                   20),
+           track.trackId, VoiceState::kAttackState});
+    }
+    return voicePeaks;
   }
 
 private:
