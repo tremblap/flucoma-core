@@ -2,6 +2,7 @@
 #include <catch2/catch_all.hpp>
 #include <flucoma/clients/common/FluidContext.hpp>
 #include <flucoma/clients/common/MemoryBufferAdaptor.hpp>
+#include <flucoma/clients/rt/AudioTransportClient.hpp>
 #include <flucoma/clients/rt/LoudnessClient.hpp>
 #include <flucoma/clients/rt/VoiceAllocatorClient.hpp>
 #include <flucoma/data/FluidTensor.hpp>
@@ -27,13 +28,11 @@ using fluid::client::Result;
 using fluid::client::VoiceAllocatorClient;
 namespace va = fluid::client::voiceallocator;
 
-// BufVoiceAllocator parameters: two inputs with their ranges, three outputs,
-// then the real-time client's own parameters
-constexpr size_t kFreqIn = 0, kFreqStartFrame = 1, kFreqNumFrames = 2,
-                 kFreqStartChan = 3, kFreqNumChans = 4;
-constexpr size_t kMagIn = 5, kMagStartFrame = 6, kMagNumFrames = 7,
-                 kMagStartChan = 8, kMagNumChans = 9;
-constexpr size_t kFreqOut = 10, kMagOut = 11, kStateOut = 12;
+// BufVoiceAllocator parameters: two inputs and the range they share, three
+// outputs, then the real-time client's own parameters
+constexpr size_t kFreqIn = 0, kMagIn = 1, kStartFrame = 2, kNumFrames = 3,
+                 kStartChan = 4, kNumChans = 5;
+constexpr size_t kFreqOut = 6, kMagOut = 7, kStateOut = 8;
 template <size_t N>
 constexpr size_t RT = NRTVoiceAllocator::ParamOffset + N;
 
@@ -258,18 +257,18 @@ bool contains(const std::vector<std::string>& names, const std::string& name)
 
 } // namespace
 
-TEST_CASE("BufVoiceAllocator takes two input buffers with ranges and three "
-          "output buffers, and no padding",
+TEST_CASE("BufVoiceAllocator takes two input buffers with one range for both, "
+          "three output buffers, and no padding",
           "[BufVoiceAllocator]")
 {
   auto names = paramNames(NRTVoiceAllocatorParams);
-  REQUIRE(names.size() == 21);
+  REQUIRE(names.size() == 17);
   CHECK(names[kFreqIn] == "freqIn");
-  CHECK(names[kFreqStartFrame] == "startFrameA");
-  CHECK(names[kFreqNumChans] == "numChansA");
   CHECK(names[kMagIn] == "magIn");
-  CHECK(names[kMagStartFrame] == "startFrameB");
-  CHECK(names[kMagNumChans] == "numChansB");
+  CHECK(names[kStartFrame] == "startFrame");
+  CHECK(names[kNumFrames] == "numFrames");
+  CHECK(names[kStartChan] == "startChan");
+  CHECK(names[kNumChans] == "numChans");
   CHECK(names[kFreqOut] == "freqOut");
   CHECK(names[kMagOut] == "magOut");
   CHECK(names[kStateOut] == "voiceState");
@@ -280,6 +279,10 @@ TEST_CASE("BufVoiceAllocator takes two input buffers with ranges and three "
   // control in means no analysis window, and so nothing to pad, but BufLoudness
   // (audio in, control out, no FFT) still pads
   CHECK(contains(paramNames(fluid::client::NRTLoudnessParams), "padding"));
+  // and inputs that aren't control rate keep a range each
+  auto transportNames = paramNames(fluid::client::NRTAudioTransportParams);
+  CHECK(contains(transportNames, "startFrameA"));
+  CHECK(contains(transportNames, "startFrameB"));
 }
 
 TEST_CASE("BufVoiceAllocator writes one frame per input frame and one channel "
@@ -419,14 +422,10 @@ TEST_CASE("BufVoiceAllocator only reads the selected frames and channels",
   BufVoiceAllocatorHarness region;
   region.configure(s);
   region.setInputs({freqs, mags});
-  region.set<kFreqStartFrame>(before);
-  region.set<kFreqNumFrames>(frames);
-  region.set<kFreqStartChan>(chansBefore);
-  region.set<kFreqNumChans>(kBusyChans);
-  region.set<kMagStartFrame>(before);
-  region.set<kMagNumFrames>(frames);
-  region.set<kMagStartChan>(chansBefore);
-  region.set<kMagNumChans>(kBusyChans);
+  region.set<kStartFrame>(before);
+  region.set<kNumFrames>(frames);
+  region.set<kStartChan>(chansBefore);
+  region.set<kNumChans>(kBusyChans);
   REQUIRE(region.process().ok());
 
   CHECK(region.voices().freqs == plain.voices().freqs);

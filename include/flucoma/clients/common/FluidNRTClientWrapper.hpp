@@ -131,6 +131,22 @@ struct IsControlIn<ClientWrapper<T>>
   constexpr static bool value{std::is_base_of<ControlIn, T>::value};
 };
 
+// Control-rate inputs are read in lockstep, one frame of each per process()
+// call, so their buffers share one range rather than having one each.
+// NRTClientWrapper::fetchInputBuffers reads them by the same rule
+template <class RTClient, typename B>
+auto constexpr makeWrapperInputsFor(B b1, B b2)
+{
+  if constexpr (IsControlIn<RTClient>::value)
+    return defineParameters(std::forward<B>(b1), std::forward<B>(b2),
+                            LongParam("startFrame", "Source Offset", 0, Min(0)),
+                            LongParam("numFrames", "Number of Frames", -1),
+                            LongParam("startChan", "Start Channel", 0, Min(0)),
+                            LongParam("numChans", "Number of Channels", -1));
+  else
+    return makeWrapperInputs(std::forward<B>(b1), std::forward<B>(b2));
+}
+
 template <class RTClient>
 struct AddPadding
 {
@@ -442,25 +458,32 @@ private:
     void operator()(typename T::type& param, index& x) { x = param.winSize(); }
   };
 
-  template <size_t I>
+  // as makeNRTParams lays them out: each input buffer followed by its own
+  // range, or, for control-rate inputs, all of them followed by one range
+  static constexpr bool   SharedRange = impl::IsControlIn<RTClient>::value;
+  static constexpr size_t OutputsOffset = SharedRange ? Ins + 4 : Ins * 5;
+
+  template <size_t B, size_t R> // indices of the buffer and of its range
   BufferProcessSpec fetchInputBuffer()
   {
-    return {get<I>().get(), get<I + 1>(), get<I + 2>(), get<I + 3>(),
-            get<I + 4>()};
+    return {get<B>().get(), get<R>(), get<R + 1>(), get<R + 2>(), get<R + 3>()};
   }
 
   template <size_t... Is>
   std::array<BufferProcessSpec, sizeof...(Is)>
   fetchInputBuffers(std::index_sequence<Is...>)
   {
-    return {{fetchInputBuffer<Is * 5>()...}};
+    if constexpr (SharedRange)
+      return {{fetchInputBuffer<Is, Ins>()...}};
+    else
+      return {{fetchInputBuffer<Is * 5, Is * 5 + 1>()...}};
   }
 
   template <size_t... Is>
   std::array<BufferAdaptor*, sizeof...(Is)>
   fetchOutputBuffers(std::index_sequence<Is...>)
   {
-    return {{get<Is + (Ins * 5)>().get()...}};
+    return {{get<Is + OutputsOffset>().get()...}};
   }
 
 
@@ -682,7 +705,8 @@ struct StreamingControl
 // Control in -> control out (e.g. VoiceAllocator).
 // Buffers use the layout the Buf* analysers write their features in: one
 // buffer frame per control frame (time), one channel per element of the
-// control vector. Each selected input frame is one call to client.process():
+// control vector. The inputs share one range (see makeWrapperInputsFor), and
+// each selected input frame is one call to client.process():
 // input k is the selected channels of frame t of input buffer k, and output k
 // is written to frame t of output buffer k, as controlChannelsOut().size
 // channels. Frames map 1:1, so outputs keep the input's sample rate. Control
@@ -876,7 +900,7 @@ auto constexpr makeNRTParams(impl::InputBufferSpec&& in,
 {
   return impl::joinParameterDescriptors(
       impl::joinParameterDescriptors(
-          impl::makeWrapperInputs(in, in2),
+          impl::makeWrapperInputsFor<RTClient>(in, in2),
           addFFTPadding<RTClient, Outs...>(std::forward<Outs>(outs)...)),
       ClientWrapper<RTClient>::getParameterDescriptors());
 }
