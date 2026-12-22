@@ -433,6 +433,53 @@ TEST_CASE("BufVoiceAllocator only reads the selected frames and channels",
   CHECK(region.voices().states == plain.voices().states);
 }
 
+TEST_CASE("BufVoiceAllocator applies its one range to both input buffers",
+          "[BufVoiceAllocator]")
+{
+  // a partial gliding up in channel 1 as its magnitude rises, and another
+  // partial in channel 0, so that a buffer read from the wrong frame or
+  // channel would show
+  auto freqs = makeBuffer(4, 2), mags = makeBuffer(4, 2);
+  for (fluid::index t = 0; t < 4; ++t)
+  {
+    freqs->samps(0)(t) = 440;
+    freqs->samps(1)(t) = 220.0f + 10 * t;
+    mags->samps(0)(t) = 0.1f;
+    mags->samps(1)(t) = 0.5f + 0.1f * t;
+  }
+  BufVoiceAllocatorHarness bufVoices;
+  bufVoices.configure({1});
+
+  SECTION("startFrame and startChan")
+  {
+    bufVoices.setInputs({freqs, mags});
+    bufVoices.set<kStartFrame>(1);
+    bufVoices.set<kStartChan>(1);
+    REQUIRE(bufVoices.process().ok());
+    auto voices = bufVoices.voices();
+    CHECK(voices.freqs[0] == std::vector<float>{230, 240, 250});
+    CHECK(voices.mags[0][0] == Catch::Approx(0.6));
+    CHECK(voices.mags[0][2] == Catch::Approx(0.8));
+  }
+
+  SECTION("numFrames and numChans, which both buffers must have")
+  {
+    auto small = makeBuffer(3, 1);
+    for (auto smallOne : {kFreqIn, kMagIn})
+    {
+      INFO("the small buffer is input " << smallOne);
+      bufVoices.setInputs(smallOne == kFreqIn ? std::pair{small, mags}
+                                              : std::pair{freqs, small});
+      bufVoices.set<kNumFrames>(4);
+      bufVoices.set<kNumChans>(-1);
+      CHECK_FALSE(bufVoices.process().ok());
+      bufVoices.set<kNumFrames>(-1);
+      bufVoices.set<kNumChans>(2);
+      CHECK_FALSE(bufVoices.process().ok());
+    }
+  }
+}
+
 TEST_CASE("BufVoiceAllocator takes the number of voices from each job",
           "[BufVoiceAllocator]")
 {
