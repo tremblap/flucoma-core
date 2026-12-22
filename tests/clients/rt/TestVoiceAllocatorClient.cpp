@@ -190,6 +190,57 @@ TEST_CASE("VoiceAllocator keeps a gliding partial on the same voice",
   }
 }
 
+TEST_CASE("VoiceAllocator checks voice inclusion tolerances",
+          "[VoiceAllocator]")
+{
+  VoiceAllocatorHarness voices(3);
+  voices.set<va::kBirthLowThreshold>(-90);
+  voices.set<va::kBirthHighTreshold>(-90);
+  voices.set<va::kTrackMagRange>(10);
+  voices.set<va::kTrackFreqRange>(10);
+
+  SECTION("one voice glides within freq, the other out of freq")
+  {
+    for (int frame = 0; frame < 10; ++frame)
+    {
+      double freq = 400 + 9 * frame;
+      double freq2 = 500 + 11 * frame;
+      auto   out = voices.process({{freq, 0.5}, {freq2, 0.5}});
+      INFO("frame " << frame);
+      CHECK(out.freqs[0] == freq);
+      CHECK(out.freqs[frame % 2 + 1] == freq2);
+      if (frame > 0)
+      {
+        CHECK(out.states ==
+              Frame{frame ? kSustain : kAttack,
+                    (frame % 2) ? kRelease : kAttack,
+                    (frame % 2) ? kAttack : (frame == 0 ? 1 : kRelease)});
+      }
+    }
+  }
+
+  voices.clear();
+
+  SECTION("one voice glides within amp, the other out of amp")
+  {
+    for (int frame = 0; frame < 10; ++frame)
+    {
+      double amp = pow(10, ((-9 / 20.0) * frame));   // 9dB per steop
+      double amp2 = pow(10, ((-11 / 20.0) * frame)); // 11dB per step
+      auto   out = voices.process({{444, amp}, {555, amp2}});
+      INFO("frame " << frame);
+      CHECK(out.mags[0] == Catch::Approx(amp));
+      CHECK(out.mags[frame % 2 + 1] == Catch::Approx(amp2));
+      if (frame > 0)
+      {
+        CHECK(out.states ==
+              Frame{kSustain, (frame % 2) ? kRelease : kAttack,
+                    (frame % 2) ? kAttack : (frame == 0 ? 1 : kRelease)});
+      }
+    }
+  }
+}
+
 TEST_CASE("VoiceAllocator gives the voices to the prioritised partials when "
           "there are more partials than voices",
           "[VoiceAllocator]")
@@ -241,6 +292,18 @@ TEST_CASE("VoiceAllocator only steals a voice released in the same frame when "
     auto out = voices.process({{3000, 0.5}});
     CHECK(out.states == Frame{kRelease, kAttack});
     CHECK(out.freqs == Frame{300, 3000});
+
+    out = voices.process({{3000, 0.5}, {600, 0.5}});
+    CHECK(out.states == Frame{kAttack, kSustain});
+    CHECK(out.freqs == Frame{600, 3000});
+
+    out = voices.process({{600, 0.5}});
+    CHECK(out.states == Frame{kSustain, kRelease});
+    CHECK(out.freqs == Frame{600, 3000});
+
+    out = voices.process({{0, 0}});
+    CHECK(out.states == Frame{kRelease, kFree});
+    CHECK(out.freqs == Frame{600, 3000});
   }
 }
 
