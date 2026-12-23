@@ -142,10 +142,10 @@ public:
   }
 
 
-  vector<TrackedPeak> getActivePeaks(Allocator& alloc)
+  vector<TrackedPeak> getActivePeaks(Allocator& alloc, index extraLatency = 0)
   {
     vector<TrackedPeak> sinePeaks(0, alloc);
-    index               latencyFrame = mCurrentFrame - mMinTrackLength;
+      index               latencyFrame = mCurrentFrame - mMinTrackLength - extraLatency;
     if (latencyFrame < 0) return sinePeaks;
     for (auto&& track : mTracks)
     {

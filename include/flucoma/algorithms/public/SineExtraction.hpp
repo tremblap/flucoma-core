@@ -104,7 +104,7 @@ public:
     mTracking.processFrame(peaks, maxAmp, minTrackLength, birthLowThreshold,
                            birthHighThreshold, trackMethod, zetaA, zetaF, delta,
                            alloc);
-    vector<TrackedPeak>     sinePeaks = mTracking.getActivePeaks(alloc);
+    vector<TrackedPeak>     sinePeaks = mTracking.getActivePeaks(alloc, 1);
     ScopedEigenMap<ArrayXd> frameSines(mBins, alloc);
     frameSines.setZero();
     for (auto& p : sinePeaks)
