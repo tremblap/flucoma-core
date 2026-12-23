@@ -39,10 +39,16 @@ struct SinePeak
   bool   assigned;
 };
 
+// a peak, with the id of the track it belongs to
+struct TrackedPeak : SinePeak
+{
+  index trackId;
+};
+
 struct VoicePeak
 {
   double     freq;
-  double     logMag;
+  double     mag; // linear
   index      voiceID;
   VoiceState state;
 };
@@ -131,10 +137,10 @@ public:
   }
 
 
-  vector<SinePeak> getActivePeaks(Allocator& alloc)
+  vector<TrackedPeak> getActivePeaks(Allocator& alloc)
   {
-    vector<SinePeak> sinePeaks(0, alloc);
-    index            latencyFrame = mCurrentFrame - mMinTrackLength;
+    vector<TrackedPeak> sinePeaks(0, alloc);
+    index               latencyFrame = mCurrentFrame - mMinTrackLength;
     if (latencyFrame < 0) return sinePeaks;
     for (auto&& track : mTracks)
     {
@@ -144,32 +150,10 @@ public:
           track.endFrame - track.startFrame < mMinTrackLength)
         continue;
       sinePeaks.push_back(
-          track.peaks[asUnsigned(latencyFrame - track.startFrame)]);
+          {track.peaks[asUnsigned(latencyFrame - track.startFrame)],
+           track.trackId});
     }
     return sinePeaks;
-  }
-
-  // TODO - refactor this function with the one above
-  vector<VoicePeak> getActiveVoices(Allocator& alloc)
-  {
-    vector<VoicePeak> voicePeaks(0, alloc);
-    index             latencyFrame = mCurrentFrame - mMinTrackLength;
-    if (latencyFrame < 0) return voicePeaks;
-    for (auto&& track : mTracks)
-    {
-      if (track.startFrame > latencyFrame) continue;
-      if (track.endFrame >= 0 && track.endFrame <= latencyFrame) continue;
-      if (track.endFrame >= 0 &&
-          track.endFrame - track.startFrame < mMinTrackLength)
-        continue;
-      voicePeaks.push_back(
-          {track.peaks[asUnsigned(latencyFrame - track.startFrame)].freq,
-           pow(10,
-               track.peaks[asUnsigned(latencyFrame - track.startFrame)].logMag /
-                   20),
-           track.trackId, VoiceState::kAttackState});
-    }
-    return voicePeaks;
   }
 
 private:

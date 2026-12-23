@@ -152,7 +152,12 @@ public:
                            get<kTrackProb>(), c.allocator());
 
     vector<VoicePeak> outgoingVoices(0, c.allocator());
-    outgoingVoices = mTracking.getActiveVoices(c.allocator());
+    for (const auto& peak : mTracking.getActivePeaks(c.allocator()))
+    {
+      outgoingVoices.push_back({peak.freq, std::pow(10, peak.logMag / 20),
+                                peak.trackId,
+                                algorithm::VoiceState::kAttackState});
+    }
     outgoingVoices = sortVoices(outgoingVoices, get<kPrioritisedVoices>());
     if (outgoingVoices.size() > nVoices) outgoingVoices.resize(nVoices);
     outgoingVoices = allocatorAlgorithm(outgoingVoices, c.allocator());
@@ -160,7 +165,7 @@ public:
     for (index i = 0; i < nVoices; ++i)
     {
       output[2].row(i) = static_cast<index>(outgoingVoices[i].state);
-      output[1].row(i) = outgoingVoices[i].logMag;
+      output[1].row(i) = outgoingVoices[i].mag;
       output[0].row(i) = outgoingVoices[i].freq;
     }
 
@@ -181,7 +186,7 @@ public:
     case 1: // loudest
       std::sort(incomingVoices.begin(), incomingVoices.end(),
                 [](const VoicePeak& voice1, const VoicePeak& voice2) {
-                  return voice1.logMag > voice2.logMag;
+                  return voice1.mag > voice2.mag;
                 });
       break;
     }
