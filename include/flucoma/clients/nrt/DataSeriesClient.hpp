@@ -67,7 +67,7 @@ public:
 
   DataSeriesClient(ParamSetViewType& p, FluidContext&) : mParams(p) {}
 
-  MessageResult<void> addFrame(string id, InputBufferPtr data)
+  MessageResult<void> addFrames(string id, InputBufferPtr data)
   {
     if (!data) return Error(NoBuffer);
 
@@ -88,7 +88,7 @@ public:
     RealVector frame(buf.numFrames());
     frame <<= buf.samps(0, mAlgorithm.dims(), 0);
 
-    mAlgorithm.addFrame(id, frame);
+    mAlgorithm.addFrames(id, frame);
 
     return OK();
   }
@@ -117,24 +117,33 @@ public:
     return mAlgorithm.addSeries(id, series) ? OK() : Error(DuplicateIdentifier);
   }
 
-  MessageResult<void> getFrame(string id, index time, BufferPtr data) const
+  MessageResult<void> getFrames(string id, index time, index nFrames,
+                                BufferPtr data) const
   {
     if (!data) return Error(NoBuffer);
+    if (nFrames < 1)
+    {
+      nFrames = 1;
+      // Owen: how to put a non-interrupting warning here if @warnings is on
+    };
 
     BufferAdaptor::Access buf(data.get());
     if (!buf.exists()) return Error(InvalidBuffer);
 
-    Result resizeResult = buf.resize(mAlgorithm.dims(), 1, buf.sampleRate());
+    Result resizeResult =
+        buf.resize(mAlgorithm.dims(), nFrames, buf.sampleRate());
     if (!resizeResult.ok())
       return {resizeResult.status(), resizeResult.message()};
 
-    RealVector point(mAlgorithm.dims());
-    point <<= buf.samps(0, mAlgorithm.dims(), 0);
+    RealMatrix point(mAlgorithm.dims(),
+                     nFrames); // [dims x nFrames]: frame i goes into column i
+    // RealVector point(mAlgorithm.dims());
+    // point <<= buf.samps(0, mAlgorithm.dims(), 0);//OWEN: why did we used to copy the content of the resized buf here?
 
-    bool result = mAlgorithm.getFrame(id, time, point);
+    bool result = mAlgorithm.getFrames(id, time, nFrames, point);
     if (result)
     {
-      buf.samps(0, mAlgorithm.dims(), 0) <<= point;
+      buf.allFrames() <<= point.transpose();
       return OK();
     }
     else { return Error(PointNotFound); }
@@ -165,7 +174,7 @@ public:
     else { return Error(PointNotFound); }
   }
 
-  MessageResult<void> updateFrame(string id, index time, InputBufferPtr data)
+  MessageResult<void> updateFrames(string id, index time, InputBufferPtr data)
   {
     if (!data) return Error(NoBuffer);
 
@@ -176,8 +185,8 @@ public:
     RealVector frame(mAlgorithm.dims()); // the buffer's first dims() values
     frame <<= buf.samps(0, mAlgorithm.dims(), 0);
 
-    return mAlgorithm.updateFrame(id, time, frame) ? OK()
-                                                   : Error(PointNotFound);
+    return mAlgorithm.updateFrames(id, time, frame) ? OK()
+                                                    : Error(PointNotFound);
   }
 
   MessageResult<void> updateSeries(string id, InputBufferPtr data)
@@ -197,7 +206,7 @@ public:
     return mAlgorithm.updateSeries(id, series) ? OK() : Error(PointNotFound);
   }
 
-  MessageResult<void> setFrame(string id, index time, InputBufferPtr data)
+  MessageResult<void> setFrames(string id, index time, InputBufferPtr data)
   {
     if (!data) return Error(NoBuffer);
 
@@ -209,11 +218,11 @@ public:
       RealVector frame(mAlgorithm.dims()); // the buffer's first dims() values
       frame <<= buf.samps(0, mAlgorithm.dims(), 0);
 
-      bool result = mAlgorithm.updateFrame(id, time, frame);
+      bool result = mAlgorithm.updateFrames(id, time, frame);
       if (result) return OK();
     }
 
-    return addFrame(id, data);
+    return addFrames(id, data);
   }
 
   MessageResult<void> setSeries(string id, InputBufferPtr data)
@@ -238,7 +247,7 @@ public:
     return addSeries(id, data);
   }
 
-  MessageResult<void> deleteFrame(string id, index time)
+  MessageResult<void> deleteFrames(string id, index time)
   {
     return mAlgorithm.removeFrame(id, time) ? OK() : Error(PointNotFound);
   }
@@ -397,15 +406,15 @@ public:
   static auto getMessageDescriptors()
   {
     return defineMessages(
-        makeMessage("addFrame", &DataSeriesClient::addFrame),
+        makeMessage("addFrames", &DataSeriesClient::addFrames),
         makeMessage("addSeries", &DataSeriesClient::addSeries),
-        makeMessage("getFrame", &DataSeriesClient::getFrame),
+        makeMessage("getFrames", &DataSeriesClient::getFrames),
         makeMessage("getSeries", &DataSeriesClient::getSeries),
-        makeMessage("setFrame", &DataSeriesClient::setFrame),
+        makeMessage("setFrames", &DataSeriesClient::setFrames),
         makeMessage("setSeries", &DataSeriesClient::setSeries),
-        makeMessage("updateFrame", &DataSeriesClient::updateFrame),
+        makeMessage("updateFrames", &DataSeriesClient::updateFrames),
         makeMessage("updateSeries", &DataSeriesClient::updateSeries),
-        makeMessage("deleteFrame", &DataSeriesClient::deleteFrame),
+        makeMessage("deleteFrames", &DataSeriesClient::deleteFrames),
         makeMessage("deleteSeries", &DataSeriesClient::deleteSeries),
         makeMessage("merge", &DataSeriesClient::merge),
         makeMessage("dump", &DataSeriesClient::dump),
@@ -435,15 +444,15 @@ private:
 
   DataSet getSliceDataSet(index time) const
   {
-    DataSet                         ds(mAlgorithm.dims());
-    decltype(mAlgorithm)::FrameType frame(mAlgorithm.dims());
-
-    for (auto id : mAlgorithm.getIds())
+    DataSet ds(mAlgorithm.dims());
+    for (const auto& id : mAlgorithm.getIds())
     {
-      bool ret = mAlgorithm.getFrame(id, time, frame);
-      if (ret) ds.add(id, frame);
+      index n = mAlgorithm.getNumFrames(id); // -1 if unknown
+      if (n <= 0) continue;
+      index t = time < 0 ? time + n : time;
+      if (t >= n) continue; // this id has no frame at `time`
+      ds.add(id, mAlgorithm.getFrames(id, time, 1).row(0));
     }
-
     return ds;
   }
 

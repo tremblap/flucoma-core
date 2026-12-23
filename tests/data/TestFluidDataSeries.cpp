@@ -192,11 +192,11 @@ TEST_CASE("FluidDataSeries can have series and frames added","[FluidDataSeries]"
 
     SECTION("Frames")
     {
-        CHECK(d.addFrame("a", a.row(0)) == true); // a new id starts a series
+        CHECK(d.addFrames("a", a.row(0)) == true); // a new id starts a series
         CHECK(d.size() == 1);
         CHECK(d.getNumFrames("a") == 1);
 
-        CHECK(d.addFrame("a", a.row(1)) == true); // an existing id gets a frame appended
+        CHECK(d.addFrames("a", a.row(1)) == true); // an existing id gets a frame appended
         CHECK(d.size() == 1);
         CHECK(d.getNumFrames("a") == 2);
         REQUIRE_THAT(d.getSeries("a"), Catch::Matchers::RangeEquals(a));
@@ -227,20 +227,20 @@ TEST_CASE("FluidDataSeries can have frames and series retrieved","[FluidDataSeri
 
     SECTION("Frames")
     {
-        FluidTensor<double, 1> out(3);
-        CHECK(d.getFrame("a", 1, out) == true);
+        FluidTensor<double, 2> out(3, 1);
+        CHECK(d.getFrames("a", 1, 1, out) == true);
         REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(1)));
-        CHECK(d.getFrame("a", -2, out) == true); // negative times count from the end
+        CHECK(d.getFrames("a", -2, 1, out) == true); // negative times count from the end
         REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(0)));
 
-        CHECK(d.getFrame("a", 2, out) == false);
-        CHECK(d.getFrame("a", -3, out) == false);
-        CHECK(d.getFrame("z", 0, out) == false);
+        CHECK(d.getFrames("a", 2, 1, out) == false);
+        CHECK(d.getFrames("a", -3, 1, out) == false);
+        CHECK(d.getFrames("z", 0, 1, out) == false);
         //output should be unchanged
         REQUIRE_THAT(out, Catch::Matchers::RangeEquals(a.row(0)));
 
-        REQUIRE_THAT(d.getFrame("a", -1), Catch::Matchers::RangeEquals(a.row(1)));
-        auto missing = d.getFrame("z", 0);
+        REQUIRE_THAT(d.getFrames("a", -1, 1), Catch::Matchers::RangeEquals(a.row(1)));
+        auto missing = d.getFrames("z", 0, 1);
         CHECK(missing.data() == nullptr);
         CHECK(missing.size() == 0);
     }
@@ -255,14 +255,14 @@ TEST_CASE("FluidDataSeries can have frames and series updated","[FluidDataSeries
 
     SECTION("Frames")
     {
-        CHECK(d.updateFrame("a", 0, frame) == true);
-        CHECK(d.updateFrame("a", -1, frame) == true); // negative times count from the end
+        CHECK(d.updateFrames("a", 0, frame) == true);
+        CHECK(d.updateFrames("a", -1, frame) == true); // negative times count from the end
         REQUIRE_THAT(d.getSeries("a"),
                      Catch::Matchers::RangeEquals(std::vector<double>(6, 9)));
 
-        CHECK(d.updateFrame("a", 2, frame) == false);
-        CHECK(d.updateFrame("a", -3, frame) == false);
-        CHECK(d.updateFrame("z", 0, frame) == false);
+        CHECK(d.updateFrames("a", 2, frame) == false);
+        CHECK(d.updateFrames("a", -3, frame) == false);
+        CHECK(d.updateFrames("z", 0, frame) == false);
     }
 
     SECTION("Series")
@@ -700,9 +700,9 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
     std::vector<std::string> ids;           // the model: the ids, in the order
     std::vector<std::vector<Frame>> series; // they were added, and their frames
 
-    const char* edits[] = {"addFrame",     "addSeries",   "updateFrame",
-                           "updateSeries", "removeFrame", "removeSeries",
-                           "getFrame"};
+    const char* edits[] = {"addFrames",     "addSeries",   "updateFrames",
+                           "updateSeries", "removeFrames", "removeSeries",
+                           "getFrames"};
 
     for (int step = 0; step < 1000; step++)
     {
@@ -726,7 +726,7 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         case 0: {
             auto frame = newFrame();
             auto in = tensor({frame});
-            REQUIRE(d.addFrame(id, in.row(0)));
+            REQUIRE(d.addFrames(id, in.row(0)));
             if (exists) series[i].push_back(frame);
             else
             {
@@ -751,7 +751,7 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
         case 2: {
             auto frame = newFrame();
             auto in = tensor({frame});
-            REQUIRE(d.updateFrame(id, time, in.row(0)) == (t >= 0));
+            REQUIRE(d.updateFrames(id, time, in.row(0)) == (t >= 0));
             if (t >= 0) series[i][fluid::asUnsigned(t)] = frame;
             break;
         }
@@ -787,14 +787,14 @@ TEST_CASE("FluidDataSeries agrees with a model of it through random edits","[Flu
             break;
         }
         default: {
-            FluidTensor<double, 1> out(cols);
+            FluidTensor<double, 2> out(cols, 1);
             out.fill(-1);
-            REQUIRE(d.getFrame(id, time, out) == (t >= 0));
+            REQUIRE(d.getFrames(id, time, 1, out) == (t >= 0));
             REQUIRE_THAT(out, Catch::Matchers::RangeEquals(
                                   t >= 0 ? series[i][fluid::asUnsigned(t)]
                                          : Frame(fluid::asUnsigned(cols), -1)));
             if (t >= 0)
-                REQUIRE_THAT(d.getFrame(id, time),
+                REQUIRE_THAT(d.getFrames(id, time, 1),
                              Catch::Matchers::RangeEquals(
                                  series[i][fluid::asUnsigned(t)]));
         }

@@ -190,12 +190,12 @@ public:
 
       mAlgorithm.reset();
       mAlgorithm.process(data[i], pred);
-      result.addFrame(ids[i], pred);
+      result.addFrames(ids[i], pred);
       
       for (index f = 1; f < thisLength; f++)
       {
         mAlgorithm.processFrame(pred, output);
-        result.addFrame(ids[i], output);
+        result.addFrames(ids[i], output);
         pred <<= output;
       }
     }

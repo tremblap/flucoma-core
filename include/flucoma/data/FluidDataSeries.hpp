@@ -67,7 +67,7 @@ public:
     else { return false; }
   }
 
-  bool addFrame(idType const& id, FluidTensorView<const dataType, N> frame)
+  bool addFrames(idType const& id, FluidTensorView<const dataType, N> frame)
   {
     assert(sameExtents(mDim, frame.descriptor()));
 
@@ -101,35 +101,43 @@ public:
     return true;
   }
 
-  bool getFrame(idType const& id, index time,
-                FluidTensorView<dataType, N> frame) const
+  bool getFrames(idType const& id, index startFrame, index numFrames,
+                FluidTensorView<dataType, N + 1> frames) const
   {
     auto pos = mIndex.find(id);
     if (pos == mIndex.end()) return false;
 
-    if (time >= mData[pos->second].rows()) return false;
-    if (time < -mData[pos->second].rows()) return false;
+    // compute negative indices as end-start
+    startFrame += startFrame < 0 ? mData[pos->second].rows() : 0;
+      
+    // check boundaries
+    if (startFrame < 0 || startFrame + numFrames > mData[pos->second].rows()) return false;
 
-    time += time < 0 ? mData[pos->second].rows() : 0;
-
-    frame <<= mData[pos->second].row(time);
+    // if all ok, copies - frames is [dims x nFrames]: frame i goes into column i
+    for (index i = 0; i < numFrames; ++i)
+      frames.col(i) <<= mData[pos->second].row(startFrame + i);
 
     return true;
   }
 
-  FluidTensorView<const dataType, N> getFrame(idType const& id,
-                                              index         time) const
+  /// View over numFrames consecutive frames from time (negative times count
+  /// from the end), as an [nFrames x dims] view into the series' own storage.
+  /// (The bool overload above fills a caller's [dims x nFrames] matrix instead,
+  /// to match the buffer layout.)
+  FluidTensorView<const dataType, N + 1> getFrames(idType const& id,
+                                                   index         time,
+                                                   index         numFrames) const
   {
     auto pos = mIndex.find(id);
-    if (pos != mIndex.end())
-    {
-      assert(time < mData[pos->second].rows() &&
-             time >= -mData[pos->second].rows());
+    if (pos == mIndex.end()) return FluidTensorView<const dataType, N + 1>{nullptr, 0, 0, 0};
 
-      time += time < 0 ? mData[pos->second].rows() : 0;
-      return mData[pos->second].row(time);
-    }
-    else { return FluidTensorView<const dataType, N>{nullptr, 0, 0}; }
+    // the whole block must fit in the series
+    index rows = mData[pos->second].rows();
+    assert(time < rows && time >= -rows);
+    time += time < 0 ? rows : 0;
+    assert(numFrames > 0 && time + numFrames <= rows);
+
+    return mData[pos->second](Slice(time, numFrames), Slice(0, mData[pos->second].cols()));
   }
 
   bool getSeries(idType const&                    id,
@@ -151,7 +159,7 @@ public:
                : FluidTensorView<const dataType, N + 1>{nullptr, 0, 0, 0};
   }
 
-  bool updateFrame(idType const& id, index time,
+  bool updateFrames(idType const& id, index time,
                    FluidTensorView<const dataType, N> frame)
   {
     assert(sameExtents(mDim, frame.descriptor()));

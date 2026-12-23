@@ -389,7 +389,7 @@ void from_json(const nlohmann::json& j, FluidDataSeries<std::string, T, 1>& ds)
     for (auto& frame : frames)
     {
       frame.second->get_to(tmp);
-      ds.addFrame(r.key(), FluidTensorView<T, 1>{tmp});
+      ds.addFrames(r.key(), FluidTensorView<T, 1>{tmp});
     }
   }
 }

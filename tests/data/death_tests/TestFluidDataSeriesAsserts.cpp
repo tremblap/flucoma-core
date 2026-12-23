@@ -12,10 +12,10 @@ using DataSeries = fluid::FluidDataSeries<std::string, double, 1>;
 using fluid::FluidTensor;
 using fluid::FluidTensorView;
 
-TEST_CASE("FluidDataSeries addFrame with a frame of the wrong size","[FluidDataSeries]"){
+TEST_CASE("FluidDataSeries addFrames with a frame of the wrong size","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 1> frame{0, 1};
-  d.addFrame("a", frame);
+  d.addFrames("a", frame);
 }
 
 TEST_CASE("FluidDataSeries constructed from different numbers of ids and series","[FluidDataSeries]"){
@@ -60,28 +60,28 @@ TEST_CASE("FluidDataSeries updateSeries with a series of the wrong width","[Flui
   d.updateSeries("a", narrower);
 }
 
-TEST_CASE("FluidDataSeries updateFrame with a frame of the wrong size","[FluidDataSeries]"){
+TEST_CASE("FluidDataSeries updateFrames with a frame of the wrong size","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}};
   FluidTensor<double, 1> frame{0, 1};
   d.addSeries("a", a);
-  d.updateFrame("a", 0, frame);
+  d.updateFrames("a", 0, frame);
 }
 
-TEST_CASE("FluidDataSeries getFrame with a time past the end","[FluidDataSeries]"){
+TEST_CASE("FluidDataSeries getFrames with a time past the end","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
   d.addSeries("a", a);
   DataSeries const& cd = d;
-  auto frame = cd.getFrame("a", 2);
+  auto frame = cd.getFrames("a", 2, 1);
   (void) frame;
 }
 
-TEST_CASE("FluidDataSeries getFrame with a time before the start","[FluidDataSeries]"){
+TEST_CASE("FluidDataSeries getFrames with a time before the start","[FluidDataSeries]"){
   DataSeries d(3);
   FluidTensor<double, 2> a{{0, 1, 2}, {3, 4, 5}};
   d.addSeries("a", a);
   DataSeries const& cd = d;
-  auto frame = cd.getFrame("a", -3);
+  auto frame = cd.getFrames("a", -3, 1);
   (void) frame;
 }
