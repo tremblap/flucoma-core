@@ -95,10 +95,12 @@ public:
     if(minFreq != 0 || maxFreq != -1){
         maxFreq = (maxFreq == -1) ? (mSampleRate / 2) : min(maxFreq, mSampleRate / 2);
         double  binHz = mSampleRate / ((mNBins - 1) * 2.);
+        // the range can be above or below all the bins
+        double  lastBin = mNBins - 1;
         index   minBin =
-            minFreq == 0 ? 0 : static_cast<index>(ceil(minFreq / binHz));
+            static_cast<index>(min(lastBin, ceil(minFreq / binHz)));
         index   maxBin =
-            min(static_cast<index>(floorl(maxFreq / binHz)), (mNBins - 1));
+            static_cast<index>(max(0., min(lastBin, floor(maxFreq / binHz))));
           
           using Eigen::seq;
           using Eigen::seqN;
