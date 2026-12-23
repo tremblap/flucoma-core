@@ -146,7 +146,7 @@ private:
     for (index k = 0; k < H.cols(); k++)
     {
       ArrayXd wCol = H.col(k).array() * energyInW.array();
-      output.col(k) = H.col(k) * (1 - ((iteration + 1) / mIterations));
+      output.col(k) = H.col(k) * (1 - ((iteration + 1.0) / mIterations));
       auto top = topC(wCol, size);
       for (auto t : top) { output(t, k) = H(t, k); }
     }
